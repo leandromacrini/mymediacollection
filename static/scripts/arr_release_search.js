@@ -48,6 +48,8 @@ $(function () {
     const progress = $('#arr-release-progress');
     let showingSummary = false;
     let candidateItems = [];
+    let displayedEntry = null;
+    modalEl.addEventListener('hidden.bs.modal', () => { displayedEntry = null; });
 
     function library(row) {
         const path = String(row.path || '');
@@ -90,7 +92,7 @@ $(function () {
             button.prop('disabled', entry?.status === 'working');
             button.text({
                 working: 'Ricerca…', cancelled: 'Interrotta', error: 'Errore',
-                done: (entry?.items?.length || 0) + ' release'
+                done: (entry?.items?.length || 0) + ' release' + (entry?.animeworldPending ? ' · AnimeWorld…' : '')
             }[entry?.status] || 'Cerca release');
         });
     }
@@ -108,7 +110,7 @@ $(function () {
         });
     }
 
-    async function search(rows) {
+    async function search(rows, onResults) {
         if (searchRun || !rows.length) return;
         const run = {stopped: false, controller: null};
         searchRun = run;
@@ -130,7 +132,7 @@ $(function () {
                 try {
                     const data = await readJson('/api/arr/releases/search/' + (isTv ? 'tv' : 'movie') + '?' + params,
                         {signal: controller.signal});
-                    results.set(key, {status: 'done', items: data.items, errors: data.errors});
+                    results.set(key, {status: 'done', items: data.items, errors: data.errors, animeworldPending: true});
                 } catch (error) {
                     const message = controller.signal.aborted ? 'Tempo di attesa esaurito.' : error.message;
                     results.set(key, run.stopped ? previous || {status: 'cancelled'} :
@@ -145,6 +147,10 @@ $(function () {
                     run.controller = null;
                     refreshRows();
                 }
+                if (run.stopped) break;
+                const entry = results.get(key);
+                onResults?.(entry);
+                await searchAnimeWorld(row, entry, run);
                 if (!run.stopped) progress.text(++done + ' / ' + rows.length + ' elaborate');
             }
         } finally {
@@ -170,7 +176,7 @@ $(function () {
     });
 
     function candidateLabel(item) {
-        const source = item.source === 'mircrew' ? 'MIRCrew' : 'DDUnlimited';
+        const source = {mircrew: 'MIRCrew', ddunlimited: 'DDUnlimited', animeworld: 'AnimeWorld'}[item.source];
         return '<strong>' + source + '</strong> · ' + esc(item.title_hint || item.clean_title);
     }
     function originalLink(url) {
@@ -205,43 +211,36 @@ $(function () {
             $(this).prop('disabled', downloading || downloadComplete(key));
             $(this).closest('tr').find('.arr-release-outcome').html(outcomeFeedback(key));
         });
-        body.find('.arr-release-choice').prop('disabled', downloading);
+        body.find('.arr-release-choice, .arr-release-season').prop('disabled', downloading);
     }
 
-    function renderAnimeWorld(container, items) {
-        if (!items.length) {
-            container.html('<p class="small text-muted mb-0">Nessun risultato pertinente su AnimeWorld.</p>');
-            return;
-        }
-        const rows = items.map(item => {
-            const match = item.match;
-            const details = [item.year, item.episodes ? 'Episodi: ' + item.episodes : '', item.language?.toUpperCase(),
-                'Pertinenza testuale ' + match.score, ...(match.notes || [])];
-            return '<tr><td>' + esc(item.title) + '<small class="d-block text-muted">' +
-                details.filter(Boolean).map(esc).join(' · ') + '</small></td>' +
-                '<td class="text-end text-nowrap">' + originalLink(item.url) + '</td></tr>';
-        }).join('');
-        container.html('<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
-            '<thead><tr><th scope="col">AnimeWorld</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead>' +
-            '<tbody>' + rows + '</tbody></table></div>');
-    }
-
-    async function searchAnimeWorld(row, entry, button, container) {
-        button.prop('disabled', true).text('Ricerca su AnimeWorld…');
-        container.text('');
+    async function searchAnimeWorld(row, entry, run) {
+        const controller = new AbortController();
+        run.controller = controller;
         try {
-            entry.animeworld = await readJson('/api/arr/releases/animeworld/' + (isTv ? 'tv' : 'movie') +
-                '?' + releaseQuery(row), {signal: AbortSignal.timeout(20000)});
-            renderAnimeWorld(container, entry.animeworld.items);
-            button.prop('hidden', true);
+            const data = await readJson('/api/arr/releases/animeworld/' + (isTv ? 'tv' : 'movie') +
+                '?' + releaseQuery(row), {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])});
+            entry.items.push(...data.items);
+            if (!data.items.length) entry.animeworldMessage = 'Nessun risultato pertinente su AnimeWorld.';
         } catch (error) {
-            container.text(error.name === 'TimeoutError' ? 'AnimeWorld non ha risposto in tempo.' : error.message);
-            button.prop('disabled', false).text('Riprova su AnimeWorld');
+            entry.animeworldMessage = run.stopped ? 'Ricerca AnimeWorld interrotta.' :
+                (error.name === 'TimeoutError' ? 'AnimeWorld non ha risposto in tempo.' : error.message);
+        } finally {
+            run.controller = null;
+            entry.animeworldPending = false;
+            if (entry.items.length) entry.status = 'done';
+            refreshRows();
+            if (displayedEntry === entry && !showingSummary) {
+                const scrollTop = body.scrollTop();
+                showCandidates(row, entry);
+                body.scrollTop(scrollTop);
+            }
         }
     }
 
     function showCandidates(row, entry) {
         showingSummary = false;
+        displayedEntry = entry;
         candidateItems = entry.items;
         downloadButton.prop('hidden', true);
         $(modalEl).find('.modal-title').text(row.year > 0 ? row.title + ' (' + row.year + ')' : row.title);
@@ -249,44 +248,61 @@ $(function () {
         const candidates = entry.items.map((item, index) => {
             const match = item.match || {};
             const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toFixed(2) + ' GiB' : '';
-            const details = [item.category_label, size, item.created_at,
+            const details = [item.category_label, size, item.created_at, item.language?.toUpperCase(),
+                item.episodes ? 'Episodi: ' + item.episodes : '',
                 'Pertinenza testuale ' + match.score, match.matched_alias, match.matched_year, ...(match.notes || [])];
-            return '<tr><td class="text-center"><input class="form-check-input arr-release-choice" type="checkbox" data-index="' + index +
+            const downloadable = item.downloadable !== false;
+            const key = releaseKey(item);
+            const chosen = selected.get(key)?.item;
+            if (chosen && item.source === 'animeworld') {
+                item.season = chosen.season;
+                chosen.release_id = item.release_id;
+            }
+            const season = downloadable && item.source === 'animeworld' && isTv ?
+                '<label class="small mt-1">Stagione Sonarr <input class="form-control form-control-sm d-inline-block w-auto arr-release-season" ' +
+                'type="number" min="0" max="99" required data-index="' + index + '" value="' + esc(item.season) + '"></label>' : '';
+            return '<tr><td class="text-center">' + (downloadable ? '<input class="form-check-input arr-release-choice" type="checkbox" data-index="' + index +
                 '" aria-label="Seleziona ' + esc(item.title_hint || item.clean_title) + '"' +
-                (selected.has(releaseKey(item)) ? ' checked' : '') + '></td>' +
+                (selected.has(key) ? ' checked' : '') + '>' : '') + '</td>' +
                 '<td>' + candidateLabel(item) +
-                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
+                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' + season +
                 '<div class="arr-release-outcome small" role="status"></div></td>' +
                 '<td class="text-end arr-release-actions"><div class="d-inline-flex gap-1">' +
                 originalLink(item.release_url) +
-                '<button type="button" class="btn btn-sm btn-outline-primary arr-release-download-one" data-index="' +
-                index + '">Scarica</button></div></td></tr>';
+                (downloadable ? '<button type="button" class="btn btn-sm btn-outline-primary arr-release-download-one" data-index="' +
+                index + '">Scarica</button>' : '') + '</div></td></tr>';
         }).join('');
         body.off('change click').html(warnings +
             '<p class="small text-muted">La cache mostra le corrispondenze del catalogo. File e disponibilità si verificano nella release o nel client.</p>' +
             (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
                 '<thead><tr><th scope="col" class="text-center arr-release-select"><span class="visually-hidden">Selezione</span></th>' +
                 '<th scope="col">Release</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead><tbody>' +
-                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata nella cache.</p>') +
-            '<div class="mt-3"><button type="button" class="btn btn-sm btn-outline-primary arr-release-animeworld">Cerca su AnimeWorld</button>' +
-            '<div class="arr-animeworld-results mt-2" aria-live="polite"></div></div>')
+                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata.</p>') +
+            '<p class="small text-muted mt-2 mb-0" role="status">' +
+            esc(entry.animeworldPending ? 'Ricerca su AnimeWorld…' : entry.animeworldMessage) + '</p>')
             .on('change', '.arr-release-choice', function () {
                 const item = entry.items[Number(this.dataset.index)];
                 const key = releaseKey(item);
+                const season = this.closest('tr').querySelector('.arr-release-season');
+                if (this.checked && season && !season.reportValidity()) {
+                    this.checked = false;
+                    return;
+                }
                 if (this.checked) selected.set(key, {title: row.title, item});
                 else selected.delete(key);
                 updateSelected();
             })
-            .on('click', '.arr-release-download-one', function () {
-                downloadReleases([entry.items[Number(this.dataset.index)]]);
+            .on('change', '.arr-release-season', function () {
+                const item = entry.items[Number(this.dataset.index)];
+                item.season = Number.isNaN(this.valueAsNumber) ? null : this.valueAsNumber;
+                const chosen = selected.get(releaseKey(item));
+                if (chosen) chosen.item.season = item.season;
             })
-            .on('click', '.arr-release-animeworld', function () {
-                searchAnimeWorld(row, entry, $(this), body.find('.arr-animeworld-results'));
+            .on('click', '.arr-release-download-one', function () {
+                const season = this.closest('tr').querySelector('.arr-release-season');
+                if (season && !season.reportValidity()) return;
+                downloadReleases([entry.items[Number(this.dataset.index)]]);
             });
-        if (entry.animeworld) {
-            body.find('.arr-release-animeworld').prop('hidden', true);
-            renderAnimeWorld(body.find('.arr-animeworld-results'), entry.animeworld.items);
-        }
         refreshCandidateActions();
         modal.show();
     }
@@ -295,8 +311,10 @@ $(function () {
         const row = table.row($(this).closest('tr')).data();
         let entry = results.get(keyOf(row));
         if (!entry || entry.status === 'cancelled') {
-            await search([row]);
-            entry = results.get(keyOf(row));
+            search([row], candidate => {
+                if (candidate?.items) showCandidates(row, candidate);
+            });
+            return;
         }
         if (entry?.items) showCandidates(row, entry);
     });
@@ -351,7 +369,8 @@ $(function () {
                     const data = await readJson('/api/arr/releases/download', {
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({source: item.source, release_id: item.release_id, release_url: item.release_url || ''})
+                        body: JSON.stringify({source: item.source, release_id: item.release_id,
+                            release_url: item.release_url || '', season: item.season})
                     });
                     outcomes.set(key, data.files);
                 } catch (error) {

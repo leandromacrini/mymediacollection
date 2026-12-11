@@ -1,17 +1,20 @@
 from threading import Lock
 import re
+from secrets import token_bytes
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 from flask import Blueprint, current_app, jsonify, request
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 from api import arr_download_api as clients
-from api import animeworld_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser, remote_browser
+from api import animeworld_api, animeworld_download_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser, remote_browser
 from app.extensions import db
 
 bp = Blueprint("arr_releases", __name__)
 _download_lock = Lock()
 _animeworld_lock = Lock()
+_animeworld_signer = URLSafeTimedSerializer(token_bytes(32), salt="arr-animeworld-release")
 
 
 def _search_params(kind):
@@ -53,8 +56,7 @@ def _animeworld_candidates(terms, expected_year):
     for query in list(queries.values())[:2]:
         for raw in animeworld_api.find_releases(query):
             link = raw.get("link") or ""
-            parsed = urlsplit(link)
-            if parsed.scheme != "https" or not parsed.hostname or not parsed.path.startswith("/play/"):
+            if not animeworld_download_api.is_release_url(link):
                 continue
             title = raw.get("name") or ""
             title_for_match = re.sub(r"\s*\(ITA\)\s*$", "", title, flags=re.I)
@@ -69,13 +71,44 @@ def _animeworld_candidates(terms, expected_year):
             if match["score"] < 35:
                 continue
             items[link] = {
-                "title": title, "url": link, "year": year,
+                "source": "animeworld", "title_hint": title, "release_url": link, "year": year,
                 "episodes": raw.get("episodes"), "language": raw.get("language"),
                 "match": match,
             }
         if any(item["match"]["score"] == 100 for item in items.values()):
             break
     return sorted(items.values(), key=lambda item: -item["match"]["score"])
+
+
+def _animeworld_release_items(items, kind):
+    for item in items:
+        downloadable = kind == "tv" or item["episodes"] == 1
+        item["release_id"] = _animeworld_signer.dumps([item["release_url"], kind, downloadable])
+        item["downloadable"] = downloadable
+        if kind == "tv":
+            marker = re.search(
+                r"\b(?:season|stagione|s)\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th) season\b",
+                item["title_hint"], re.I,
+            )
+            item["season"] = int(marker[1] or marker[2]) if marker else 1
+    return items
+
+
+def _download_animeworld(payload, session):
+    try:
+        url, kind, downloadable = _animeworld_signer.loads(payload["release_id"], max_age=86400)
+    except (BadData, ValueError, KeyError, TypeError) as exc:
+        raise clients.ClientAttention("La release AnimeWorld è scaduta. Ripeti la ricerca.") from exc
+    if not downloadable or kind not in ("tv", "movie") or not animeworld_download_api.is_release_url(url):
+        raise clients.ClientAttention("Release AnimeWorld incompatibile con questa pagina.")
+    season = payload.get("season") if kind == "tv" else None
+    if kind == "tv" and (type(season) is not int or not 0 <= season <= 99):
+        raise clients.ClientAttention("Indica una stagione Sonarr tra 0 e 99.")
+    client = animeworld_download_api.AnimeWorldClient(session, kind)
+    try:
+        return [client.download(url, season)]
+    except requests.RequestException as exc:
+        raise clients.ClientAttention("AnimeWorld Client non ha risposto durante la preparazione.") from exc
 
 
 @bp.get("/api/arr/releases/animeworld/<kind>")
@@ -95,7 +128,7 @@ def animeworld_search(kind):
         return jsonify(error="AnimeWorld non ha risposto correttamente. Riprova tra poco."), 502
     finally:
         _animeworld_lock.release()
-    return jsonify(items=items)
+    return jsonify(items=_animeworld_release_items(items, kind))
 
 
 def _download(source, release_id, release_url, session):
@@ -130,7 +163,7 @@ def _download(source, release_id, release_url, session):
 @bp.post("/api/arr/releases/download")
 def download():
     payload = request.get_json(silent=True)
-    if not isinstance(payload, dict) or payload.get("source") not in ("mircrew", "ddunlimited"):
+    if not isinstance(payload, dict) or payload.get("source") not in ("mircrew", "ddunlimited", "animeworld"):
         return jsonify(error="Sorgente non valida."), 400
     source = payload["source"]
     release_id = payload.get("release_id", "")
@@ -141,7 +174,8 @@ def download():
         return jsonify(error="Un'altra release è in invio. Riprova dopo la verifica."), 409
     try:
         with requests.Session() as session:
-            files = _download(source, release_id, release_url, session)
+            files = (_download_animeworld(payload, session) if source == "animeworld"
+                     else _download(source, release_id, release_url, session))
     except (ddunlimited_browser.DDUBrowserAuthRequired, mircrew_browser.MircrewBrowserAuthRequired):
         files = [{"status": "attention", "message": "Accedi al forum nel browser remoto e riprova."}]
     except clients.ClientAttention as exc:

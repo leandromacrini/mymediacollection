@@ -41,13 +41,13 @@ class ArrReleaseTest(unittest.TestCase):
 
     def test_animeworld_prioritizes_title_and_year(self):
         items = [
-            {"name": "Cowboy Bebop (ITA)", "link": "https://example.com/play/bebop", "year": "1998", "episodes": 26},
-            {"name": "Cowboy Bebop: The Movie", "link": "https://example.com/play/movie", "year": "2001"},
+            {"name": "Cowboy Bebop (ITA)", "link": "https://www.animeworld.ac/play/bebop", "year": "1998", "episodes": 26},
+            {"name": "Cowboy Bebop: The Movie", "link": "https://www.animeworld.ac/play/movie", "year": "2001"},
         ]
         with patch.object(arr_releases.animeworld_api, "find_releases", return_value=items) as find:
             results = arr_releases._animeworld_candidates(["Cowboy Bebop", "Other title"], 1998)
         find.assert_called_once_with("Cowboy Bebop")
-        self.assertEqual(results[0]["title"], "Cowboy Bebop (ITA)")
+        self.assertEqual(results[0]["title_hint"], "Cowboy Bebop (ITA)")
         self.assertIn("Anno diverso", results[1]["match"]["notes"])
 
     def test_mircrew_reads_visible_magnet_without_using_thanks(self):
@@ -59,6 +59,30 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertEqual(detail["magnet_links"], [magnet])
         self.assertFalse(detail["thanks_clicked"])
         fetch.assert_called_once_with(url)
+
+    def test_animeworld_download_routes_to_its_client_with_selected_season(self):
+        item = {"title_hint": "Anime Season 2", "release_url": "https://www.animeworld.ac/play/anime", "episodes": 12}
+        result = arr_releases._animeworld_release_items([item], "tv")[0]
+        self.assertEqual(result["season"], 2)
+        with patch.object(arr_releases.animeworld_download_api, "AnimeWorldClient") as factory:
+            factory.return_value.download.return_value = {"status": "present"}
+            sent = arr_releases._download_animeworld({"release_id": result["release_id"], "season": 3}, Mock())
+        factory.return_value.download.assert_called_once_with(item["release_url"], 3)
+        self.assertEqual(sent, [{"status": "present"}])
+
+    def test_animeworld_prepare_hashes_info_section(self):
+        from api.animeworld_download_api import AnimeWorldClient
+        response = Mock(status_code=200, headers={"Content-Type": "application/x-bittorrent"},
+                        content=b"d4:infod4:name5:Animeee")
+        session = Mock()
+        session.get.return_value = response
+        client = AnimeWorldClient(session, "movie")
+        name, content, digest = client.prepare("https://www.animeworld.ac/play/anime", None)
+        self.assertEqual(name, "Anime")
+        self.assertEqual(content, response.content)
+        self.assertEqual(len(digest), 40)
+        self.assertNotIn("season", session.get.call_args.kwargs["params"])
+        self.assertEqual(client.category, "radarr")
 
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
