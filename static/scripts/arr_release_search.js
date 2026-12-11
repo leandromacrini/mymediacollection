@@ -243,20 +243,39 @@ $(function () {
 
     const dateFormat = new Intl.DateTimeFormat('it-IT', {dateStyle: 'medium', timeZone: 'Europe/Rome'});
 
+    function formatSize(bytes) {
+        if (!bytes) return '';
+        const unit = bytes < 1024 ** 3 ? 'MiB' : 'GiB';
+        return (bytes / (unit === 'MiB' ? 1024 ** 2 : 1024 ** 3)).toLocaleString('it-IT', {
+            maximumFractionDigits: 2
+        }) + ' ' + unit;
+    }
+
     function releaseMetadata(item) {
         const value = item.source === 'animeworld' ? item.catalog_added_at : item.created_at;
         const timestamp = Date.parse(item.source === "ddunlimited" ? value?.slice(0, 10) : value);
         const dateLabel = item.source === 'animeworld' ? 'Aggiunta al catalogo' : 'Post';
         const date = Number.isFinite(timestamp) ? dateLabel + ': ' + dateFormat.format(timestamp) :
             (item.source === 'animeworld' ? '' : 'Data del post non disponibile');
-        const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toLocaleString('it-IT', {
-            maximumFractionDigits: 2, minimumFractionDigits: item.size_bytes < 1024 ** 3 ? 2 : 0
-        }) + ' GiB' : '';
-        const details = [date, item.quality, item.language?.toUpperCase(), size,
+        const size = formatSize(item.size_bytes);
+        const animeDetails = item.source === 'animeworld' ? [
+            item.first_aired ? 'Prima uscita: ' + item.first_aired : item.year,
+            item.dubbed && item.language === 'it' ? 'Doppiaggio italiano' : '',
+            item.duration_minutes ? item.duration_minutes + ' min' : '',
+            item.studio ? 'Studio: ' + item.studio : ''
+        ] : [];
+        const originalTitle = item.original_title && item.original_title !== item.title_hint ?
+            '<small class="d-block text-muted">Titolo originale: ' + esc(item.original_title) + '</small>' : '';
+        const sample = item.sample_file ? '<small class="d-block">' +
+            esc([item.sample_kind === 'episode' ? 'Primo episodio' : 'File', item.sample_file, formatSize(item.sample_size)]
+                .filter(Boolean).join(' · ')) + '</small>' : '';
+        const details = [...animeDetails, date, item.quality,
+            animeDetails[1] ? '' : item.language?.toUpperCase(), size,
             item.episodes ? 'Episodi: ' + item.episodes : '',
             item.file_count ? 'File: ' + item.file_count : '', item.link_count ? 'Link visibili: ' + item.link_count : '',
             item.links_hidden ? 'Link protetti da «Grazie»' : '', item.source_name || item.category_label];
         return '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
+            originalTitle + sample +
             (item.technical_info ? '<small class="d-block">' + esc(item.technical_info) + '</small>' : '') +
             (item.magnet_links?.length ? '<details class="small mt-1"><summary>Magnet (' + item.magnet_links.length +
                 ')</summary>' + item.magnet_links.map(link => '<input type="text" class="form-control form-control-sm mt-1" ' +
@@ -273,13 +292,17 @@ $(function () {
             const data = item.source === 'mircrew' ? await readJson('/api/arr/releases/mircrew-metadata', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({release_id: item.release_id}), signal
-            }) : await readJson('/api/arr/releases/ddu-metadata?' + params, {signal});
+            }) : await readJson('/api/arr/releases/' +
+                (item.source === 'animeworld' ? 'animeworld-metadata' : 'ddu-metadata') + '?' + params, {signal});
             item.created_at = data.created_at || item.created_at;
             item.size_bytes = data.size_bytes || item.size_bytes;
             item.file_count = data.file_count;
             item.link_count = data.link_count;
             item.links_hidden = data.links_hidden;
             item.magnet_links = data.magnet_links;
+            item.sample_file = data.sample_file;
+            item.sample_size = data.sample_size;
+            item.sample_kind = data.sample_kind;
             item.metadataLoaded = true;
         } catch (error) {
             item.metadataError = error.name === 'TimeoutError' ? 'La lettura del post ha superato il tempo di attesa.' : error.message;
@@ -305,11 +328,12 @@ $(function () {
             const index = candidateItems.push(item) - 1;
             const match = item.match || {};
             const details = ['Pertinenza testuale ' + match.score, ...(match.notes || [])];
-            const metadataButton = item.source !== 'animeworld' && !item.metadataLoaded ?
+            const metadataLabel = {mircrew: 'Leggi dettagli e magnet', animeworld: 'Leggi dimensione e formato',
+                ddunlimited: 'Leggi data e dimensione'}[item.source];
+            const metadataButton = item.downloadable !== false && !item.metadataLoaded ?
                 '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
                 '"' + (item.metadataLoading ? ' disabled' : '') + '>' +
-                (item.metadataLoading ? 'Lettura del post…' :
-                    (item.source === 'mircrew' ? 'Leggi dettagli e magnet' : 'Leggi data e dimensione')) + '</button>' : '';
+                (item.metadataLoading ? 'Lettura dei dettagli…' : metadataLabel) + '</button>' : '';
             const downloadable = item.downloadable !== false;
             const key = releaseKey(item);
             const chosen = selected.get(key)?.item;

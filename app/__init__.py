@@ -1,3 +1,5 @@
+from hashlib import sha256
+from pathlib import Path
 import os
 import logging
 from flask import Flask
@@ -32,6 +34,11 @@ def create_app() -> Flask:
     template_dir = os.path.abspath(os.path.join(base_dir, "..", "templates"))
     static_dir = os.path.abspath(os.path.join(base_dir, "..", "static"))
     app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
+    assets = ("scripts/sonarr.js", "scripts/radarr.js", "scripts/arr_release_search.js", "css/arr_release_search.css")
+    revision = sha256()
+    for asset in assets:
+        revision.update((Path(static_dir) / asset).read_bytes())
+    app.config["ARR_ASSET_VERSION"] = revision.hexdigest()[:12]
     app.secret_key = os.environ.get("MMC_SECRET_KEY", "my_media_collection_secret_key")
     app.json.ensure_ascii = False
     _configure_logging(app)

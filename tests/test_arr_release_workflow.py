@@ -111,6 +111,18 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertEqual(data["magnet_links"], [magnet])
         self.assertFalse(data["links_hidden"])
 
+    def test_mircrew_legacy_get_reads_but_only_post_unlocks(self):
+        app = Flask(__name__)
+        app.register_blueprint(arr_releases.bp)
+        url = "/api/arr/releases/mircrew-metadata"
+        row = {"release_id": "42", "release_url": "https://mircrew-releases.org/viewtopic.php?t=42"}
+        with app.test_client() as browser, patch.object(arr_releases.mircrew_api, "get_release_by_id", return_value=row), \
+                patch.object(arr_releases.mircrew_api, "get_release_metadata", return_value={}) as metadata:
+            self.assertEqual(browser.get(url, query_string={"release_id": "42"}).status_code, 200)
+            metadata.assert_called_with(row, allow_thanks=False)
+            self.assertEqual(browser.post(url, json={"release_id": "42"}).status_code, 200)
+            metadata.assert_called_with(row, allow_thanks=True)
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()

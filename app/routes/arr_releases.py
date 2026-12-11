@@ -74,6 +74,11 @@ def _animeworld_candidates(terms, expected_year):
                 "source": "animeworld", "title_hint": title, "release_url": link, "year": year,
                 "episodes": raw.get("episodes"), "language": raw.get("language"),
                 "catalog_added_at": raw.get("createdAt"),
+                "first_aired": raw.get("release"),
+                "original_title": raw.get("jtitle"),
+                "dubbed": raw.get("dub"),
+                "duration_minutes": raw.get("durationEpisodes"),
+                "studio": raw.get("studio"),
                 "match": match,
             }
         if any(item["match"]["score"] == 100 for item in items.values()):
@@ -132,26 +137,46 @@ def animeworld_search(kind):
     return jsonify(items=_animeworld_release_items(items, kind))
 
 
-@bp.post("/api/arr/releases/mircrew-metadata")
+@bp.get("/api/arr/releases/animeworld-metadata")
+def animeworld_metadata():
+    try:
+        url, kind, downloadable = _animeworld_signer.loads(request.args.get("release_id", ""), max_age=86400)
+    except (BadData, ValueError, TypeError):
+        return jsonify(error="La release AnimeWorld è scaduta. Ripeti la ricerca."), 400
+    if not downloadable or kind not in ("tv", "movie") or not animeworld_download_api.is_release_url(url):
+        return jsonify(error="Nessun file compatibile disponibile per questa release."), 400
+    try:
+        with requests.Session() as session:
+            client = animeworld_download_api.AnimeWorldClient(session, kind)
+            return jsonify(client.sample(url, kind))
+    except clients.ClientAttention as exc:
+        return jsonify(error=str(exc)), 502
+    except requests.RequestException:
+        return jsonify(error="AnimeWorld Client non ha risposto durante la lettura del file."), 502
+
+
+@bp.route("/api/arr/releases/mircrew-metadata", methods=["GET", "POST"])
 def mircrew_metadata():
-    payload = request.get_json(silent=True)
+    # Keep older tabs working. A GET reads visible details only.
+    unlock = request.method == "POST"
+    payload = request.get_json(silent=True) if unlock else request.args.to_dict()
     if not isinstance(payload, dict) or not isinstance(payload.get("release_id"), str):
         return jsonify(error="Release non valida."), 400
-    release_id = payload["release_id"]
-    candidate = mircrew_api.get_release_by_id(release_id)
+    candidate = mircrew_api.get_release_by_id(payload["release_id"])
     if not candidate or not candidate.get("release_url"):
         return jsonify(error="Release MIRCrew assente dalla cache. Ripeti la ricerca."), 404
-    if not _download_lock.acquire(blocking=False):
+    if unlock and not _download_lock.acquire(blocking=False):
         return jsonify(error="Un'altra release è in preparazione. Riprova tra poco."), 409
     try:
-        return jsonify(mircrew_api.get_release_metadata(candidate, allow_thanks=True))
+        return jsonify(mircrew_api.get_release_metadata(candidate, allow_thanks=unlock))
     except mircrew_browser.MircrewBrowserAuthRequired:
         return jsonify(error="Accedi a MIRCrew nel browser remoto per leggere il post."), 403
     except Exception as exc:
         current_app.logger.warning("Lettura metadati MIRCrew fallita (%s)", type(exc).__name__)
         return jsonify(error="Impossibile leggere i dettagli del post MIRCrew."), 502
     finally:
-        _download_lock.release()
+        if unlock:
+            _download_lock.release()
 
 
 @bp.get("/api/arr/releases/ddu-metadata")
