@@ -1192,15 +1192,7 @@ def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]
         doc = thanks_doc
         swarm = _extract_swarm_stats(thanks_doc) or swarm
         thanks_clicked = True
-    size_text_raw, size_bytes = _extract_size(doc)
-    magnet_infos = [_parse_magnet_info(magnet) for magnet in magnets]
-    magnet_infos = [info for info in magnet_infos if info]
-    magnet_size_values = [
-        int(info["size_bytes"])
-        for info in magnet_infos
-        if info.get("size_bytes") not in (None, "", 0)
-    ]
-    final_size_bytes = sum(magnet_size_values) if magnet_size_values else size_bytes
+    size_text_raw, final_size_bytes = _release_size(doc, magnets)
     has_download_links = bool(magnets or torrents)
     return {
         "magnet_links": magnets,
@@ -1215,6 +1207,30 @@ def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]
         "detail_status": "ok" if has_download_links else "incomplete",
         "detail_error": None if has_download_links else "NO_DOWNLOAD_LINKS",
         "detail_updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _release_size(doc: BeautifulSoup, magnets: list[str]) -> tuple[str | None, int | None]:
+    raw_size, post_size = _extract_size(doc)
+    sizes = [data["size_bytes"] for link in magnets if (data := _parse_magnet_info(link)) and data.get("size_bytes")]
+    # A partial sum can understate the size of a post with several magnets.
+    return raw_size, sum(sizes) if magnets and len(sizes) == len(magnets) else post_size
+
+
+def get_release_metadata(row: dict[str, Any]) -> dict[str, Any]:
+    url = row["release_url"]
+    doc = _validate_list_page_html(mircrew_browser.fetch_release_html(url), "MIRCrew release")
+    post = doc.select_one(".postbody")
+    date = post.select_one(".author time[datetime]") if post else None
+    content = post if post is not None else doc
+    magnets = _extract_magnets(content, url)
+    torrents = _extract_torrent_links(content, url)
+    _, size_bytes = _release_size(content, magnets)
+    return {
+        "created_at": (date.get("datetime") if date else None) or row_created_at(row),
+        "size_bytes": size_bytes or row.get("size_bytes"),
+        "link_count": len(magnets) + len(torrents),
+        "links_hidden": not magnets and not torrents and bool(_find_thanks_url(content, url)),
     }
 
 

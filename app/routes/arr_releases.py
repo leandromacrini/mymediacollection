@@ -132,6 +132,21 @@ def animeworld_search(kind):
     return jsonify(items=_animeworld_release_items(items, kind))
 
 
+@bp.get("/api/arr/releases/mircrew-metadata")
+def mircrew_metadata():
+    release_id = request.args.get("release_id", "")
+    candidate = mircrew_api.get_release_by_id(release_id)
+    if not candidate or not candidate.get("release_url"):
+        return jsonify(error="Release MIRCrew assente dalla cache. Ripeti la ricerca."), 404
+    try:
+        return jsonify(mircrew_api.get_release_metadata(candidate))
+    except mircrew_browser.MircrewBrowserAuthRequired:
+        return jsonify(error="Accedi a MIRCrew nel browser remoto per leggere il post."), 403
+    except Exception as exc:
+        current_app.logger.warning("Lettura metadati MIRCrew fallita (%s)", type(exc).__name__)
+        return jsonify(error="Impossibile leggere i dettagli del post MIRCrew."), 502
+
+
 @bp.get("/api/arr/releases/ddu-metadata")
 def ddu_metadata():
     release_url = request.args.get("release_url", "")

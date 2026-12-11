@@ -89,6 +89,17 @@ class ArrReleaseTest(unittest.TestCase):
         html += '<div class="postbody"><p class="author">da Risposta » 26 mag 2019 03:16 pm</p></div>'
         self.assertEqual(arr_releases.ddunlimited_api._extract_created_at(html), "2019-05-19T05:57:00+00:00")
 
+    def test_mircrew_metadata_reads_post_without_following_thanks(self):
+        html = ('<div class="postbody"><p class="author">'
+                '<time datetime="2022-04-07T09:48:51+00:00">7 aprile</time></p>'
+                '<a id="lnk_thanks_post1" href="?thanks=1">Grazie</a></div>')
+        url = "https://mircrew-releases.org/viewtopic.php?t=42"
+        with patch.object(arr_releases.mircrew_browser, "fetch_release_html", return_value=html) as fetch:
+            data = arr_releases.mircrew_api.get_release_metadata({"release_url": url})
+        fetch.assert_called_once_with(url)
+        self.assertEqual(data["created_at"], "2022-04-07T09:48:51+00:00")
+        self.assertTrue(data["links_hidden"])
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()

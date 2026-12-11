@@ -254,7 +254,8 @@ $(function () {
         }) + ' GiB' : '';
         const details = [date, item.quality, item.language?.toUpperCase(), size,
             item.episodes ? 'Episodi: ' + item.episodes : '',
-            item.file_count ? 'File: ' + item.file_count : '', item.source_name || item.category_label];
+            item.file_count ? 'File: ' + item.file_count : '', item.link_count ? 'Link visibili: ' + item.link_count : '',
+            item.links_hidden ? 'Link protetti da «Grazie»' : '', item.source_name || item.category_label];
         return '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
             (item.technical_info ? '<small class="d-block">' + esc(item.technical_info) + '</small>' : '');
     }
@@ -265,10 +266,13 @@ $(function () {
         button.prop('disabled', true).text('Lettura del post…');
         try {
             const params = new URLSearchParams({release_id: item.release_id, release_url: item.release_url});
-            const data = await readJson('/api/arr/releases/ddu-metadata?' + params, {signal: AbortSignal.timeout(20000)});
+            const endpoint = item.source === 'mircrew' ? 'mircrew-metadata' : 'ddu-metadata';
+            const data = await readJson('/api/arr/releases/' + endpoint + '?' + params, {signal: AbortSignal.timeout(20000)});
             item.created_at = data.created_at || item.created_at;
             item.size_bytes = data.size_bytes || item.size_bytes;
             item.file_count = data.file_count;
+            item.link_count = data.link_count;
+            item.links_hidden = data.links_hidden;
             item.metadataLoaded = true;
         } catch (error) {
             item.metadataError = error.name === 'TimeoutError' ? 'La lettura del post ha superato il tempo di attesa.' : error.message;
@@ -294,7 +298,7 @@ $(function () {
             const index = candidateItems.push(item) - 1;
             const match = item.match || {};
             const details = ['Pertinenza testuale ' + match.score, ...(match.notes || [])];
-            const metadataButton = item.source === 'ddunlimited' && !item.metadataLoaded ?
+            const metadataButton = item.source !== 'animeworld' && !item.metadataLoaded ?
                 '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
                 '"' + (item.metadataLoading ? ' disabled' : '') + '>' +
                 (item.metadataLoading ? 'Lettura del post…' : 'Leggi data e dimensione') + '</button>' : '';
