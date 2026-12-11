@@ -2,7 +2,7 @@ from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
 import requests
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 from api import arr_download_api as clients
 from api import ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser
@@ -41,7 +41,11 @@ def _download(source, release_id, release_url, session):
     if source == "mircrew":
         if not mircrew_api.get_release_by_id(release_id):
             raise clients.ClientAttention("Release MIRCrew assente dalla cache. Ripeti la ricerca.")
-        client = clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session)
+        try:
+            client = clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session)
+            client.call("GET", "app/version")
+        except (requests.RequestException, ValueError) as exc:
+            raise clients.ClientAttention("Connessione a qBittorrent Docker non riuscita. Controlla i Settings.") from exc
         detail = mircrew_api.get_release_detail(release_id=release_id)
         files = [{
             "name": parse_qs(urlsplit(link).query).get("dn", ["Magnet"])[0],
@@ -81,8 +85,9 @@ def download():
         files = [{"status": "attention", "message": "Accedi al forum nel browser remoto e riprova."}]
     except clients.ClientAttention as exc:
         files = [{"status": "attention", "message": str(exc)}]
-    except Exception:
-        files = [{"status": "error", "message": "Impossibile preparare o verificare la release."}]
+    except Exception as exc:
+        current_app.logger.error("Preparazione release %s fallita (%s)", source, type(exc).__name__)
+        files = [{"status": "error", "message": f"Impossibile leggere o preparare i link da {source}."}]
     finally:
         _download_lock.release()
     return jsonify(files=files)

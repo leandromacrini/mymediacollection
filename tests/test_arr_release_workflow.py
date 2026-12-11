@@ -74,6 +74,15 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertEqual(clients.add_verified(client, "Speciale", "link", "hash")["status"], "error")
         client.add.assert_not_called()
 
+    def test_qbittorrent_access_checked_before_mircrew_details(self):
+        with patch.object(arr_releases.mircrew_api, "get_release_by_id", return_value={"release_id": "42"}), \
+                patch.object(arr_releases.mircrew_api, "get_release_detail") as details, \
+                patch.object(clients, "QBittorrent") as qb:
+            qb.return_value.call.side_effect = clients.ClientAttention("Accesso rifiutato")
+            with self.assertRaisesRegex(clients.ClientAttention, "Accesso rifiutato"):
+                arr_releases._download("mircrew", "42", "", Mock())
+            details.assert_not_called()
+
     def test_download_accepts_explicit_json_and_reports_outcomes(self):
         app = Flask(__name__)
         app.register_blueprint(arr_releases.bp)
