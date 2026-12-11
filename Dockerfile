@@ -26,7 +26,8 @@ COPY static ./static
 COPY main.py mcp_server.py process_supervisor.py ./
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+    && chmod +x /usr/local/bin/docker-entrypoint.sh
 
 ARG MMC_REVISION=unknown
 LABEL org.opencontainers.image.revision=$MMC_REVISION

@@ -23,3 +23,9 @@ docker compose logs --tail=100 my-media-collection
 
 Check discovery from the container using an MCP client or register the URL in
 ContextForge. The gateway SSRF policy must permit the resolved container IP.
+
+FastMCP 2.14.7 is pinned. The server uses stateless HTTP because tools do not
+need persistent MCP sessions. Backend HTTP errors are returned as MCP tool
+errors with the application's JSON error message when available.
+Shell scripts use LF via .gitattributes; the Docker build also normalizes the
+entrypoint to LF as a safeguard.

@@ -1,10 +1,11 @@
 """Native MCP interface to MMC's existing local HTTP API."""
 from typing import Annotated
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
 from pydantic import Field
 import requests
 
-mcp = FastMCP("MMC")
+mcp = FastMCP("MMC", stateless_http=True)
 BASE = "http://127.0.0.1:5000"
 READ = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
 Page = Annotated[int, Field(ge=1)]
@@ -13,7 +14,13 @@ Limit = Annotated[int, Field(ge=1, le=200)]
 
 def _get(path, **params):
     response = requests.get(BASE + path, params=params, timeout=(5, 170))
-    response.raise_for_status()
+    if not response.ok:
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        detail = payload.get("error") if isinstance(payload, dict) else None
+        raise ToolError(f"MMC HTTP {response.status_code}: {detail or 'Request failed'}")
     return response.json()
 
 

@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 import mcp_server
+from fastmcp.exceptions import ToolError
 
 
 class CatalogTests(unittest.TestCase):
@@ -20,10 +21,27 @@ class CatalogTests(unittest.TestCase):
 
     @patch("mcp_server.requests.get")
     def test_local_get(self, get):
+        get.return_value.ok = True
         get.return_value.json.return_value = {"items": []}
         self.assertEqual(mcp_server._get("/api/radarr/list"), {"items": []})
         get.assert_called_once_with("http://127.0.0.1:5000/api/radarr/list",
                                     params={}, timeout=(5, 170))
+
+    @patch("mcp_server.requests.get")
+    def test_application_error(self, get):
+        get.return_value.ok = False
+        get.return_value.status_code = 502
+        get.return_value.json.return_value = {"error": "Remote browser unavailable"}
+        with self.assertRaisesRegex(ToolError, "MMC HTTP 502: Remote browser unavailable"):
+            mcp_server._get("/api/example")
+
+    @patch("mcp_server.requests.get")
+    def test_non_json_error(self, get):
+        get.return_value.ok = False
+        get.return_value.status_code = 503
+        get.return_value.json.side_effect = ValueError()
+        with self.assertRaisesRegex(ToolError, "MMC HTTP 503: Request failed"):
+            mcp_server._get("/api/example")
 
 
 if __name__ == "__main__":
