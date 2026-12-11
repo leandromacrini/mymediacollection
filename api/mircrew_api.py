@@ -1176,15 +1176,17 @@ def _set_detail_cache(release_id: str, detail: dict[str, Any]) -> None:
         _DETAIL_CACHE[release_id] = payload
 
 
-def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]:
+def _resolve_release_detail(release_url: str, release_id: str, *, allow_thanks: bool = True) -> dict[str, Any]:
     html = mircrew_browser.fetch_release_html(release_url)
     doc = _validate_list_page_html(html, f"MirCrew release {release_id or release_url}")
+    post = doc.select_one(".postbody")
+    date = post.select_one(".author time[datetime]") if post else None
     magnets = _extract_magnets(doc, release_url)
     torrents = _extract_torrent_links(doc, release_url)
     swarm = _extract_swarm_stats(doc)
     thanks_url = _find_thanks_url(doc, release_url)
     thanks_clicked = False
-    if not magnets and not torrents and thanks_url:
+    if allow_thanks and not magnets and not torrents and thanks_url:
         thanks_html = mircrew_browser.fetch_release_html(thanks_url)
         thanks_doc = _validate_list_page_html(thanks_html, f"MirCrew release {release_id or release_url}")
         magnets = _extract_magnets(thanks_doc, release_url)
@@ -1197,6 +1199,7 @@ def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]
     return {
         "magnet_links": magnets,
         "torrent_links": torrents,
+        "posted_at": date.get("datetime") if date else None,
         "size_text_raw": size_text_raw,
         "size_bytes": final_size_bytes,
         "seeders": swarm.get("seeders"),
@@ -1217,20 +1220,19 @@ def _release_size(doc: BeautifulSoup, magnets: list[str]) -> tuple[str | None, i
     return raw_size, sum(sizes) if magnets and len(sizes) == len(magnets) else post_size
 
 
-def get_release_metadata(row: dict[str, Any]) -> dict[str, Any]:
-    url = row["release_url"]
-    doc = _validate_list_page_html(mircrew_browser.fetch_release_html(url), "MIRCrew release")
-    post = doc.select_one(".postbody")
-    date = post.select_one(".author time[datetime]") if post else None
-    content = post if post is not None else doc
-    magnets = _extract_magnets(content, url)
-    torrents = _extract_torrent_links(content, url)
-    _, size_bytes = _release_size(content, magnets)
+def get_release_metadata(row: dict[str, Any], *, allow_thanks: bool = False) -> dict[str, Any]:
+    release_id = str(row.get("release_id") or "")
+    detail = _resolve_release_detail(row["release_url"], release_id, allow_thanks=allow_thanks)
+    magnets = detail["magnet_links"]
+    torrents = detail["torrent_links"]
+    if allow_thanks and (magnets or torrents):
+        _set_detail_cache(release_id, detail)
     return {
-        "created_at": (date.get("datetime") if date else None) or row_created_at(row),
-        "size_bytes": size_bytes or row.get("size_bytes"),
+        "created_at": detail["posted_at"] or row_created_at(row),
+        "size_bytes": detail["size_bytes"] or row.get("size_bytes"),
         "link_count": len(magnets) + len(torrents),
-        "links_hidden": not magnets and not torrents and bool(_find_thanks_url(content, url)),
+        "links_hidden": not magnets and not torrents and detail["thanks_required"],
+        "magnet_links": magnets,
     }
 
 

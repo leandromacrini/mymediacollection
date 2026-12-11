@@ -257,7 +257,10 @@ $(function () {
             item.file_count ? 'File: ' + item.file_count : '', item.link_count ? 'Link visibili: ' + item.link_count : '',
             item.links_hidden ? 'Link protetti da «Grazie»' : '', item.source_name || item.category_label];
         return '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
-            (item.technical_info ? '<small class="d-block">' + esc(item.technical_info) + '</small>' : '');
+            (item.technical_info ? '<small class="d-block">' + esc(item.technical_info) + '</small>' : '') +
+            (item.magnet_links?.length ? '<details class="small mt-1"><summary>Magnet (' + item.magnet_links.length +
+                ')</summary>' + item.magnet_links.map(link => '<input type="text" class="form-control form-control-sm mt-1" ' +
+                'aria-label="Link magnet" readonly value="' + esc(link) + '">').join('') + '</details>' : '');
     }
 
     async function loadReleaseMetadata(row, entry, item, button) {
@@ -266,13 +269,17 @@ $(function () {
         button.prop('disabled', true).text('Lettura del post…');
         try {
             const params = new URLSearchParams({release_id: item.release_id, release_url: item.release_url});
-            const endpoint = item.source === 'mircrew' ? 'mircrew-metadata' : 'ddu-metadata';
-            const data = await readJson('/api/arr/releases/' + endpoint + '?' + params, {signal: AbortSignal.timeout(20000)});
+            const signal = AbortSignal.timeout(20000);
+            const data = item.source === 'mircrew' ? await readJson('/api/arr/releases/mircrew-metadata', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({release_id: item.release_id}), signal
+            }) : await readJson('/api/arr/releases/ddu-metadata?' + params, {signal});
             item.created_at = data.created_at || item.created_at;
             item.size_bytes = data.size_bytes || item.size_bytes;
             item.file_count = data.file_count;
             item.link_count = data.link_count;
             item.links_hidden = data.links_hidden;
+            item.magnet_links = data.magnet_links;
             item.metadataLoaded = true;
         } catch (error) {
             item.metadataError = error.name === 'TimeoutError' ? 'La lettura del post ha superato il tempo di attesa.' : error.message;
@@ -301,7 +308,8 @@ $(function () {
             const metadataButton = item.source !== 'animeworld' && !item.metadataLoaded ?
                 '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
                 '"' + (item.metadataLoading ? ' disabled' : '') + '>' +
-                (item.metadataLoading ? 'Lettura del post…' : 'Leggi data e dimensione') + '</button>' : '';
+                (item.metadataLoading ? 'Lettura del post…' :
+                    (item.source === 'mircrew' ? 'Leggi dettagli e magnet' : 'Leggi data e dimensione')) + '</button>' : '';
             const downloadable = item.downloadable !== false;
             const key = releaseKey(item);
             const chosen = selected.get(key)?.item;

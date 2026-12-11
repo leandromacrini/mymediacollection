@@ -100,6 +100,17 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertEqual(data["created_at"], "2022-04-07T09:48:51+00:00")
         self.assertTrue(data["links_hidden"])
 
+    def test_mircrew_metadata_can_unlock_and_return_magnet(self):
+        url = "https://mircrew-releases.org/viewtopic.php?t=42"
+        magnet = "magnet:?xt=urn:btih:" + "a" * 40
+        locked = '<a id="lnk_thanks_post1" href="?thanks=1">Grazie</a>'
+        unlocked = f'<a href="{magnet}">Magnet</a>'
+        with patch.object(arr_releases.mircrew_browser, "fetch_release_html", side_effect=[locked, unlocked]) as fetch:
+            data = arr_releases.mircrew_api.get_release_metadata({"release_url": url}, allow_thanks=True)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(data["magnet_links"], [magnet])
+        self.assertFalse(data["links_hidden"])
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()
