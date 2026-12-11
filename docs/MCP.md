@@ -1,0 +1,25 @@
+# MMC native MCP
+
+The existing Gunicorn command remains unchanged. The Docker entrypoint starts
+it and FastMCP under a small supervisor. FastMCP listens on port 5001 inside
+Docker; do not publish this port. ContextForge can use
+http://my-media-collection:5001/mcp on the shared Docker network.
+No internal authentication is configured; only trusted containers should
+have network access. The gateway must enforce external authentication.
+The MCP server calls fixed local GET routes on port 5000 so process-local
+release IDs and locks remain owned by the existing Gunicorn worker.
+
+Nine tools are exposed. No download or configuration mutation tool is exposed.
+Catalog tools paginate and default to missing items; unknown Sonarr counts
+and specials are excluded from missing-only results. Pagination is not a
+snapshot, so changing catalog order can affect subsequent pages.
+
+Build from the repository directory:
+```sh
+docker compose build my-media-collection
+docker compose up -d --no-deps my-media-collection
+docker compose logs --tail=100 my-media-collection
+```
+
+Check discovery from the container using an MCP client or register the URL in
+ContextForge. The gateway SSRF policy must permit the resolved container IP.

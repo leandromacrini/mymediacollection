@@ -23,7 +23,7 @@ COPY core ./core
 COPY api ./api
 COPY templates ./templates
 COPY static ./static
-COPY main.py ./
+COPY main.py mcp_server.py process_supervisor.py ./
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
@@ -31,7 +31,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 ARG MMC_REVISION=unknown
 LABEL org.opencontainers.image.revision=$MMC_REVISION
 
-EXPOSE 5000
+EXPOSE 5000 5001
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["gunicorn", "-b", "0.0.0.0:5000", "main:app"]

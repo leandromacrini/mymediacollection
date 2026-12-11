@@ -28,4 +28,8 @@ else
   echo "[filebot] binary not found in PATH"
 fi
 
+if [ "${1:-}" = "gunicorn" ]; then
+  exec python /app/process_supervisor.py "$@"
+fi
+
 exec "$@"
