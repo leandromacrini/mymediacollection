@@ -44,5 +44,18 @@ class CatalogTests(unittest.TestCase):
             mcp_server._get("/api/example")
 
 
+    def test_episode_filter(self):
+        data = {"series_id": 34, "title": "Example", "items": [
+            {"season": 0, "has_file": False},
+            {"season": 1, "has_file": True},
+            {"season": 1, "has_file": False},
+            {"season": 1, "has_file": None},
+        ]}
+        result = mcp_server._episode_page(data, 1, 50, True, False, None)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["series_id"], 34)
+        self.assertEqual(mcp_server._episode_page(data, 1, 50, True, True, 0)["total"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

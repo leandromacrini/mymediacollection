@@ -336,7 +336,7 @@ def sonarr_set_monitor_all_seasons(series_id: int, db: db_core.MediaDB | None = 
         return False
     return True
 
-def sonarr_get_episodes(series_id: int, db: db_core.MediaDB | None = None) -> list[dict]:
+def sonarr_get_episodes(series_id: int, db: db_core.MediaDB | None = None, *, strict: bool = False) -> list[dict]:
     if not series_id:
         return []
     cfg = _get_config(db)
@@ -346,6 +346,8 @@ def sonarr_get_episodes(series_id: int, db: db_core.MediaDB | None = None) -> li
         params={"seriesId": series_id},
         timeout=REQUEST_TIMEOUT
     )
+    if strict:
+        r.raise_for_status()
     if r.status_code != 200:
         print(f"Error fetching episodes for series {series_id}: {r.status_code} {r.text}")
         return []

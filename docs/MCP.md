@@ -9,7 +9,7 @@ have network access. The gateway must enforce external authentication.
 The MCP server calls fixed local GET routes on port 5000 so process-local
 release IDs and locks remain owned by the existing Gunicorn worker.
 
-Nine tools are exposed. No download or configuration mutation tool is exposed.
+Fourteen tools are exposed. No download or configuration mutation tool is exposed.
 Catalog tools paginate and default to missing items; unknown Sonarr counts
 and specials are excluded from missing-only results. Pagination is not a
 snapshot, so changing catalog order can affect subsequent pages.
@@ -29,3 +29,8 @@ need persistent MCP sessions. Backend HTTP errors are returned as MCP tool
 errors with the application's JSON error message when available.
 Shell scripts use LF via .gitattributes; the Docker build also normalizes the
 entrypoint to LF as a safeguard.
+
+Additional read tools: list_episodes (Sonarr internal series ID, paginated,
+missing files regardless of air date or monitoring), list_wanted,
+list_plex_media, plex_media_details and catalog_overview. Plex image URLs
+and server identifiers are deliberately excluded to avoid exposing tokens.

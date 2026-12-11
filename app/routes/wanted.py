@@ -1294,3 +1294,20 @@ def wanted_delete_external(media_item_id):
     return jsonify({"ok": True, "removed": removed})
 
 
+
+
+@bp.get("/api/wanted/items")
+def wanted_items_json():
+    """JSON inventory for read-only integrations."""
+    items = db.get_wanted_items(limit=None)
+    return jsonify(items=[{
+        "id": item.id,
+        "title": item.title,
+        "original_title": item.original_title,
+        "year": item.year,
+        "media_type": item.media_type,
+        "category": item.category,
+        "language": item.language,
+        "source": item.source,
+        "external_ids": item.external_ids,
+    } for item in sorted(items, key=lambda item: item.id or 0)])

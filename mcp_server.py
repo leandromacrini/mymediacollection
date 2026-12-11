@@ -91,5 +91,83 @@ def animeworld_metadata(release_id: str) -> dict:
     return _get("/api/arr/releases/animeworld-metadata", release_id=release_id)
 
 
+PositiveId = Annotated[int, Field(gt=0)]
+
+
+def _inventory_page(items, page, limit):
+    start = (page - 1) * limit
+    return {"items": items[start:start + limit], "total": len(items),
+            "page": page, "limit": limit, "has_more": start + limit < len(items)}
+
+
+def _episode_page(data, page, limit, missing_only, include_specials, season):
+    items = [e for e in data["items"]
+             if (include_specials or e["season"] != 0)
+             and (season is None or e["season"] == season)
+             and (not missing_only or e["has_file"] is False)]
+    result = _inventory_page(items, page, limit)
+    result.update(series_id=data["series_id"], title=data["title"])
+    return result
+
+
+@mcp.tool(annotations=READ)
+def list_episodes(series_id: PositiveId, page: Page = 1, limit: Limit = 50,
+                  missing_only: bool = True, include_specials: bool = False,
+                  season: Annotated[int, Field(ge=0)] | None = None) -> dict:
+    """List Sonarr episode inventory by Sonarr internal series ID (not TVDB ID).
+    Missing means has_file is false, regardless of monitored or air date.
+    Specials are excluded unless include_specials is true.
+    """
+    data = _get(f"/api/sonarr/series/{series_id}/episodes")
+    return _episode_page(data, page, limit, missing_only, include_specials, season)
+
+
+@mcp.tool(annotations=READ)
+def list_wanted(page: Page = 1, limit: Limit = 50,
+                query: str = "", media_type: str = "") -> dict:
+    """Read Wanted inventory; optionally filter by title and movie/series."""
+    if media_type not in ("", "movie", "series"):
+        raise ToolError("media_type must be movie or series")
+    items = _get("/api/wanted/items")["items"]
+    q = query.casefold().strip()
+    items = [x for x in items if
+             (not media_type or x["media_type"] == media_type)
+             and (not q or q in (x.get("title") or "").casefold()
+                  or q in (x.get("original_title") or "").casefold())]
+    return _inventory_page(items, page, limit)
+
+
+@mcp.tool(annotations=READ)
+def list_plex_media(page: Page = 1, limit: Limit = 50,
+                    query: str = "", library: str = "") -> dict:
+    """Read Plex catalog and its existing Radarr/Sonarr/Wanted links."""
+    data = _get("/api/plex/media")
+    q = query.casefold().strip()
+    items = [x for x in data["items"] if
+             (not library or (x.get("library") or "").casefold() == library.casefold())
+             and (not q or q in (x.get("title") or "").casefold())]
+    # Do not expose server identifiers or credential-bearing image URLs.
+    fields = ("title", "year", "media_type", "library", "rating_key",
+              "tmdb_id", "tvdb_id", "in_radarr", "in_sonarr", "in_wanted")
+    items = [{k: x.get(k) for k in fields} for x in items]
+    return _inventory_page(items, page, limit)
+
+
+@mcp.tool(annotations=READ)
+def plex_media_details(rating_key: PositiveId) -> dict:
+    """Read descriptive Plex metadata without credential-bearing image URLs."""
+    data = _get(f"/api/plex/media/{rating_key}")["details"]
+    fields = ("title", "original_title", "summary", "year", "type", "studio",
+              "content_rating", "duration", "rating", "audience_rating", "genres")
+    return {k: data.get(k) for k in fields}
+
+
+@mcp.tool(annotations=READ)
+def catalog_overview() -> dict:
+    """Return dashboard catalog counts, without browser settings or secrets."""
+    data = _get("/api/dashboard/data")
+    return {k: data.get(k) for k in ("counts", "radarr_info", "sonarr_info", "wanted_sources")}
+
+
 if __name__ == "__main__":
     mcp.run(transport="http", host="0.0.0.0", port=5001, stateless_http=True)

@@ -151,3 +151,27 @@ def sonarr_sync_import():
         "skipped": skipped,
         "errors": errors
     })
+
+
+@bp.get("/api/sonarr/series/<int:series_id>/episodes")
+def sonarr_series_episodes(series_id):
+    """Return episode inventory without exposing Sonarr credentials."""
+    try:
+        series = sonarr_api.sonarr_get_by_id(series_id, db)
+        if series is None:
+            return jsonify(error="Series unavailable in Sonarr"), 404
+        episodes = sonarr_api.sonarr_get_episodes(series_id, db, strict=True)
+    except Exception:
+        return jsonify(error="Unable to read Sonarr episode inventory"), 502
+    items = [{
+        "id": e.get("id"),
+        "season": e.get("seasonNumber"),
+        "episode": e.get("episodeNumber"),
+        "title": e.get("title"),
+        "air_date_utc": e.get("airDateUtc"),
+        "monitored": e.get("monitored"),
+        "has_file": e.get("hasFile"),
+    } for e in episodes]
+    items.sort(key=lambda e: (e["season"] or 0, e["episode"] or 0, e["id"] or 0))
+    return jsonify(items=items, series_id=series_id,
+                   title=sonarr_api._sonarr_pick_display_title(series))
