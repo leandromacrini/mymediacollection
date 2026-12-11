@@ -130,6 +130,8 @@ def fetch_session_html(url: str, *, service_name: str) -> str:
                 raise RemoteBrowserError(f"{service_name}: browser profile unavailable.")
             response = browser.contexts[0].request.get(url, timeout=timeout_ms)
             try:
+                if response.status == 401:
+                    raise RemoteBrowserAuthRequired(f"{service_name} browser session requires login.")
                 if not response.ok:
                     raise RemoteBrowserError(f"{service_name}: HTTP {response.status}")
                 content = response.text()

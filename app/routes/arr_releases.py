@@ -192,6 +192,9 @@ def mircrew_metadata():
         return jsonify(mircrew_api.get_release_metadata(candidate, allow_thanks=unlock))
     except mircrew_browser.MircrewBrowserAuthRequired:
         return jsonify(error="Accedi a MIRCrew nel browser remoto per leggere il post."), 403
+    except mircrew_browser.remote_browser.RemoteBrowserError as exc:
+        current_app.logger.warning("Lettura metadati MIRCrew fallita (%s)", type(exc).__name__)
+        return jsonify(error="Browser MIRCrew: richiesta remota fallita. Verifica sessione e disponibilità del sito."), 502
     except Exception as exc:
         current_app.logger.warning("Lettura metadati MIRCrew fallita (%s)", type(exc).__name__)
         return jsonify(error="Impossibile leggere i dettagli del post MIRCrew."), 502

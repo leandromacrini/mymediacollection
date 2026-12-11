@@ -16,19 +16,36 @@ def _get_config(db: db_core.MediaDB | None = None) -> dict:
     }
 
 
+class PlexRequestError(RuntimeError):
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
 def _plex_request(path: str, db: db_core.MediaDB | None = None, params: dict | None = None) -> dict | None:
     cfg = _get_config(db)
     if not cfg["url"] or not cfg["token"]:
-        return None
+        raise PlexRequestError("Plex URL or token not configured", 503)
     url = f"{cfg['url']}{path}"
     req_params = params.copy() if params else {}
-    req_params["X-Plex-Token"] = cfg["token"]
-    headers = {"Accept": "application/json"}
-    r = requests.get(url, headers=headers, params=req_params)
-    if r.status_code != 200:
-        print(f"Error calling Plex API {path}: {r.status_code}")
+    headers = {"Accept": "application/json", "X-Plex-Token": cfg["token"]}
+    try:
+        r = requests.get(url, headers=headers, params=req_params, timeout=(5, 30),
+                         allow_redirects=False)
+    except requests.Timeout:
+        raise PlexRequestError("Plex request timed out", 504) from None
+    except requests.RequestException:
+        raise PlexRequestError("Plex connection failed") from None
+    if r.status_code in (401, 403):
+        raise PlexRequestError("Plex authentication failed; check the configured token")
+    if r.status_code == 404:
         return None
-    return r.json()
+    if r.status_code != 200:
+        raise PlexRequestError(f"Plex upstream HTTP {r.status_code}")
+    try:
+        return r.json()
+    except ValueError:
+        raise PlexRequestError("Invalid Plex JSON response") from None
 
 
 @dataclass
@@ -54,13 +71,13 @@ def _extract_ids(meta: dict) -> tuple[str | None, str | None, str | None]:
         nonlocal tmdb_id, imdb_id, tvdb_id
         if not value:
             return
-        tmdb_match = re.search(r"(?:themoviedb|tmdb)://(\\d+)", value)
+        tmdb_match = re.search(r"(?:themoviedb|tmdb)://(\d+)", value)
         if tmdb_match:
             tmdb_id = tmdb_match.group(1)
-        imdb_match = re.search(r"imdb://(tt\\d+)", value)
+        imdb_match = re.search(r"imdb://(tt\d+)", value)
         if imdb_match:
             imdb_id = imdb_match.group(1)
-        tvdb_match = re.search(r"tvdb://(\\d+)", value)
+        tvdb_match = re.search(r"(?:thetvdb|tvdb)://(\d+)", value)
         if tvdb_match:
             tvdb_id = tvdb_match.group(1)
 
@@ -86,7 +103,7 @@ def plex_get_media_items(db: db_core.MediaDB | None = None) -> list[PlexMedia]:
         section_title = section.get("title") or "Plex"
         if not section_key:
             continue
-        section_data = _plex_request(f"/library/sections/{section_key}/all", db)
+        section_data = _plex_request(f"/library/sections/{section_key}/all", db, {"includeGuids": 1})
         if not section_data:
             continue
         meta = section_data.get("MediaContainer", {}).get("Metadata") or []
@@ -121,13 +138,14 @@ def plex_get_machine_identifier(db: db_core.MediaDB | None = None) -> str | None
 def plex_get_media_details(rating_key: str, db: db_core.MediaDB | None = None) -> dict | None:
     if not rating_key:
         return None
-    data = _plex_request(f"/library/metadata/{rating_key}", db)
+    data = _plex_request(f"/library/metadata/{rating_key}", db, {"includeGuids": 1})
     if not data:
         return None
     meta = data.get("MediaContainer", {}).get("Metadata") or []
     if not meta:
         return None
     item = meta[0]
+    tmdb_id, imdb_id, tvdb_id = _extract_ids(item)
     genres = [g.get("tag") for g in item.get("Genre", []) if g.get("tag")]
     cfg = _get_config(db)
     thumb = item.get("thumb")
@@ -135,14 +153,16 @@ def plex_get_media_details(rating_key: str, db: db_core.MediaDB | None = None) -
     def _image_url(path: str | None) -> str | None:
         if not path or not cfg["url"] or not cfg["token"]:
             return None
-        if path.startswith("http://") or path.startswith("https://"):
-            base = path
-        else:
-            base = f"{cfg['url']}{path}"
+        if not path.startswith("/") or path.startswith("//"):
+            return None
+        base = f"{cfg['url']}{path}"
         sep = "&" if "?" in base else "?"
         return f"{base}{sep}X-Plex-Token={cfg['token']}"
 
     return {
+        "tmdb_id": tmdb_id,
+        "imdb_id": imdb_id,
+        "tvdb_id": tvdb_id,
         "title": item.get("title"),
         "original_title": item.get("originalTitle"),
         "summary": item.get("summary"),

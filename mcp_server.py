@@ -13,7 +13,12 @@ Limit = Annotated[int, Field(ge=1, le=200)]
 
 
 def _get(path, **params):
-    response = requests.get(BASE + path, params=params, timeout=(5, 170))
+    try:
+        response = requests.get(BASE + path, params=params, timeout=(5, 170))
+    except requests.Timeout:
+        raise ToolError("MMC request timed out") from None
+    except requests.RequestException:
+        raise ToolError("MMC local API unavailable") from None
     if not response.ok:
         try:
             payload = response.json()
@@ -24,13 +29,15 @@ def _get(path, **params):
     return response.json()
 
 
-def _page(data, page, limit, missing_only, kind):
+def _page(data, page, limit, missing_only, kind, compact=False):
     items = data["items"]
     if missing_only:
         if kind == "movie":
             items = [x for x in items if not x.get("has_file")]
         else:
             items = [x for x in items if (x.get("missing_episodes") or 0) > 0]
+    if compact:
+        items = [{k: v for k, v in x.items() if k not in ("path", "root_folder", "slug") and v is not None} for x in items]
     start = (page - 1) * limit
     return {"items": items[start:start + limit], "total": len(items),
             "page": page, "limit": limit, "counts": data.get("counts"),
@@ -38,15 +45,15 @@ def _page(data, page, limit, missing_only, kind):
 
 
 @mcp.tool(annotations=READ)
-def list_movies(page: Page = 1, limit: Limit = 50, missing_only: bool = True) -> dict:
+def list_movies(page: Page = 1, limit: Limit = 50, missing_only: bool = True, compact: bool = False) -> dict:
     """List Radarr movies, optionally only those without a file."""
-    return _page(_get("/api/radarr/list"), page, limit, missing_only, "movie")
+    return _page(_get("/api/radarr/list"), page, limit, missing_only, "movie", compact)
 
 
 @mcp.tool(annotations=READ)
-def list_series(page: Page = 1, limit: Limit = 50, missing_only: bool = True) -> dict:
+def list_series(page: Page = 1, limit: Limit = 50, missing_only: bool = True, compact: bool = False) -> dict:
     """List Sonarr series. Missing-only includes known missing regular episodes, not specials or unknown counts."""
-    return _page(_get("/api/sonarr/list"), page, limit, missing_only, "tv")
+    return _page(_get("/api/sonarr/list"), page, limit, missing_only, "tv", compact)
 
 
 @mcp.tool(annotations=READ)
@@ -148,7 +155,7 @@ def list_plex_media(page: Page = 1, limit: Limit = 50,
              and (not q or q in (x.get("title") or "").casefold())]
     # Do not expose server identifiers or credential-bearing image URLs.
     fields = ("title", "year", "media_type", "library", "rating_key",
-              "tmdb_id", "tvdb_id", "in_radarr", "in_sonarr", "in_wanted")
+              "tmdb_id", "imdb_id", "tvdb_id", "in_radarr", "in_sonarr", "in_wanted")
     items = [{k: x.get(k) for k in fields} for x in items]
     return _inventory_page(items, page, limit)
 
@@ -158,7 +165,8 @@ def plex_media_details(rating_key: PositiveId) -> dict:
     """Read descriptive Plex metadata without credential-bearing image URLs."""
     data = _get(f"/api/plex/media/{rating_key}")["details"]
     fields = ("title", "original_title", "summary", "year", "type", "studio",
-              "content_rating", "duration", "rating", "audience_rating", "genres")
+              "content_rating", "duration", "rating", "audience_rating", "genres",
+              "tmdb_id", "imdb_id", "tvdb_id")
     return {k: data.get(k) for k in fields}
 
 

@@ -2,8 +2,14 @@ from flask import Blueprint, jsonify, render_template, request
 
 from api import plex_web_api, radarr_api, sonarr_api
 from app.extensions import db
+from core import db_core
 
 bp = Blueprint("plex", __name__)
+
+
+@bp.errorhandler(plex_web_api.PlexRequestError)
+def plex_request_error(exc):
+    return jsonify(ok=False, error=str(exc)), exc.status
 
 
 @bp.route("/plex")
@@ -91,6 +97,7 @@ def plex_media_list():
             "library": m.library,
             "rating_key": m.rating_key,
             "tmdb_id": m.tmdb_id,
+            "imdb_id": m.imdb_id,
             "tvdb_id": m.tvdb_id,
             "machine_identifier": machine_id,
             "in_radarr": in_radarr,

@@ -34,3 +34,8 @@ Additional read tools: list_episodes (Sonarr internal series ID, paginated,
 missing files regardless of air date or monitoring), list_wanted,
 list_plex_media, plex_media_details and catalog_overview. Plex image URLs
 and server identifiers are deliberately excluded to avoid exposing tokens.
+
+Catalog list_movies and list_series accept compact=true to omit internal paths,
+root folders, slugs and null fields. Plex API requests use an authentication
+header and bounded timeouts. Plex image URLs remain available to the existing
+web UI but are never included in MCP responses.

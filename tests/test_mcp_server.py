@@ -56,6 +56,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(result["series_id"], 34)
         self.assertEqual(mcp_server._episode_page(data, 1, 50, True, True, 0)["total"], 1)
 
+    def test_compact_catalog(self):
+        data = {"items": [{"title": "Example", "has_file": False, "path": "/internal", "imdb_id": None}]}
+        result = mcp_server._page(data, 1, 50, True, "movie", True)
+        self.assertEqual(result["items"], [{"title": "Example", "has_file": False}])
+
 
 if __name__ == "__main__":
     unittest.main()
