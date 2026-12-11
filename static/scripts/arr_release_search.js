@@ -47,6 +47,7 @@ $(function () {
     const summaryButton = $('#arr-release-selected');
     const progress = $('#arr-release-progress');
     let showingSummary = false;
+    let candidateItems = [];
 
     function library(row) {
         const path = String(row.path || '');
@@ -170,37 +171,78 @@ $(function () {
     }
     function originalLink(url) {
         return /^https?:\/\//i.test(url || '') ?
-            ' <a target="_blank" rel="noopener noreferrer" href="' + esc(url) + '">Apri release</a>' : '';
+            '<a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer" href="' +
+                esc(url) + '">Apri release</a>' : '';
     }
     function updateSelected() {
         summaryButton.text('Selezionate (' + selected.size + ')');
         downloadButton.prop('disabled', downloading || !selected.size);
     }
+    function downloadComplete(key) {
+        const outcome = outcomes.get(key);
+        return Array.isArray(outcome) && outcome.length > 0 &&
+            outcome.every(file => ['added', 'present'].includes(file.status));
+    }
+
+    function outcomeFeedback(key) {
+        const outcome = outcomes.get(key);
+        const labels = {added: 'Aggiunto', present: 'Già presente', attention: 'Da verificare', error: 'Errore'};
+        if (Array.isArray(outcome)) {
+            return '<ul class="mb-1">' + outcome.map(file =>
+                '<li>' + [file.name, labels[file.status], file.message].filter(Boolean).map(esc).join(' · ') + '</li>').join('') + '</ul>';
+        }
+        return esc(outcome);
+    }
+
+    function refreshCandidateActions() {
+        body.find('.arr-release-download-one').each(function () {
+            const item = candidateItems[Number(this.dataset.index)];
+            const key = releaseKey(item);
+            $(this).prop('disabled', downloading || downloadComplete(key));
+            $(this).closest('tr').find('.arr-release-outcome').html(outcomeFeedback(key));
+        });
+        body.find('.arr-release-choice').prop('disabled', downloading);
+    }
+
     function showCandidates(row, entry) {
         showingSummary = false;
+        candidateItems = entry.items;
         downloadButton.prop('hidden', true);
-        $(modalEl).find('.modal-title').text(row.title);
+        $(modalEl).find('.modal-title').text(row.year > 0 ? row.title + ' (' + row.year + ')' : row.title);
         const warnings = (entry.errors || []).map(error => '<div class="alert alert-warning">' + esc(error) + '</div>').join('');
         const candidates = entry.items.map((item, index) => {
             const match = item.match || {};
             const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toFixed(2) + ' GiB' : '';
             const details = [item.category_label, size, item.created_at,
                 'Pertinenza testuale ' + match.score, match.matched_alias, match.matched_year, ...(match.notes || [])];
-            return '<div class="border-bottom py-2"><label><input class="form-check-input me-2 arr-release-choice" type="checkbox" data-index="' + index +
-                '"' + (selected.has(releaseKey(item)) ? ' checked' : '') + (downloading ? ' disabled' : '') + '>' +
-                candidateLabel(item) + '</label>' + originalLink(item.release_url) +
-                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small></div>';
+            return '<tr><td class="text-center"><input class="form-check-input arr-release-choice" type="checkbox" data-index="' + index +
+                '" aria-label="Seleziona ' + esc(item.title_hint || item.clean_title) + '"' +
+                (selected.has(releaseKey(item)) ? ' checked' : '') + '></td>' +
+                '<td>' + candidateLabel(item) +
+                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
+                '<div class="arr-release-outcome small" role="status"></div></td>' +
+                '<td class="text-end"><div class="d-flex flex-wrap justify-content-end gap-1">' +
+                originalLink(item.release_url) +
+                '<button type="button" class="btn btn-sm btn-outline-primary arr-release-download-one" data-index="' +
+                index + '">Scarica</button></div></td></tr>';
         }).join('');
         body.off('change click').html(warnings +
             '<p class="small text-muted">La cache mostra le corrispondenze del catalogo. File e disponibilità si verificano nella release o nel client.</p>' +
-            (candidates || '<p>Nessuna release trovata nella cache.</p>'))
+            (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
+                '<thead><tr><th scope="col" class="text-center"><span class="visually-hidden">Selezione</span></th>' +
+                '<th scope="col">Release</th><th scope="col" class="text-end">Azioni</th></tr></thead><tbody>' +
+                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata nella cache.</p>'))
             .on('change', '.arr-release-choice', function () {
                 const item = entry.items[Number(this.dataset.index)];
                 const key = releaseKey(item);
                 if (this.checked) selected.set(key, {title: row.title, item});
                 else selected.delete(key);
                 updateSelected();
+            })
+            .on('click', '.arr-release-download-one', function () {
+                downloadReleases([entry.items[Number(this.dataset.index)]]);
             });
+        refreshCandidateActions();
         modal.show();
     }
 
@@ -216,17 +258,18 @@ $(function () {
 
     function renderSummary() {
         const chosen = Array.from(selected.entries());
-        const labels = {added: 'Aggiunto', present: 'Già presente', attention: 'Da verificare', error: 'Errore'};
-        const entries = chosen.map(([key, {title, item}], index) => {
-            const outcome = outcomes.get(key);
-            const feedback = Array.isArray(outcome) ? '<ul class="mb-1">' + outcome.map(file =>
-                '<li>' + [file.name, labels[file.status], file.message].filter(Boolean).map(esc).join(' · ') + '</li>').join('') + '</ul>' :
-                (outcome ? '<div role="status">' + esc(outcome) + '</div>' : '');
-            return '<div class="border-bottom py-2"><button class="btn btn-sm btn-outline-secondary float-end arr-release-remove" data-index="' + index +
-                '"' + (downloading ? ' disabled' : '') + '>Rimuovi</button><div>' + esc(title) + '</div>' +
-                candidateLabel(item) + originalLink(item.release_url) + feedback + '</div>';
-        }).join('');
-        body.off('change click').html((entries || '<p>Nessuna release selezionata.</p>') +
+        const entries = chosen.map(([key, {title, item}], index) =>
+            '<tr><td><div>' + esc(title) + '</div>' + candidateLabel(item) +
+            '<div class="small" role="status">' + outcomeFeedback(key) + '</div></td>' +
+            '<td class="text-end"><div class="d-flex flex-wrap justify-content-end gap-1">' +
+            originalLink(item.release_url) +
+            '<button type="button" class="btn btn-sm btn-outline-danger arr-release-remove" data-index="' + index +
+            '"' + (downloading ? ' disabled' : '') + '>Rimuovi</button></div></td></tr>'
+        ).join('');
+        const summary = entries ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
+            '<thead><tr><th scope="col">Release</th><th scope="col" class="text-end">Azioni</th></tr></thead><tbody>' +
+            entries + '</tbody></table></div>' : '<p>Nessuna release selezionata.</p>';
+        body.off('change click').html(summary +
             '<p class="small text-muted mt-3">Le selezioni scadono quando ricarichi o lasci la pagina. Se chiudi la pagina durante un invio, il server può completare la release in corso.</p>')
             .on('click', '.arr-release-remove', function () {
                 selected.delete(chosen[Number(this.dataset.index)][0]);
@@ -242,18 +285,23 @@ $(function () {
         renderSummary();
         modal.show();
     });
-    downloadButton.on('click', async function () {
-        if (downloading || !selected.size) return;
+    function refreshDownloadView() {
+        if (showingSummary) renderSummary();
+        else refreshCandidateActions();
+    }
+
+    async function downloadReleases(items) {
+        if (downloading || !items.length) return;
         downloading = true;
         stop();
-        renderSummary();
+        refreshDownloadView();
         try {
-            for (const [key, {item}] of selected) {
+            for (const item of items) {
                 if (leaving) break;
-                const previous = outcomes.get(key);
-                if (Array.isArray(previous) && previous.every(file => ['added', 'present'].includes(file.status))) continue;
+                const key = releaseKey(item);
+                if (downloadComplete(key)) continue;
                 outcomes.set(key, 'Invio e verifica…');
-                if (showingSummary) renderSummary();
+                refreshDownloadView();
                 try {
                     const data = await readJson('/api/arr/releases/download', {
                         method: 'POST',
@@ -264,11 +312,13 @@ $(function () {
                 } catch (error) {
                     outcomes.set(key, [{status: 'error', message: error.message}]);
                 }
-                if (showingSummary) renderSummary();
+                refreshDownloadView();
             }
         } finally {
             downloading = false;
-            if (showingSummary) renderSummary();
+            refreshDownloadView();
         }
-    });
+    }
+
+    downloadButton.on('click', () => downloadReleases(Array.from(selected.values(), ({item}) => item)));
 });
