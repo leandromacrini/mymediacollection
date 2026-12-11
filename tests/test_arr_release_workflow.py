@@ -153,6 +153,12 @@ class ArrReleaseTest(unittest.TestCase):
         clients.QBittorrent({"qbittorrent_username": "test", "qbittorrent_password": "test"}, session)
         self.assertTrue(session.request.call_args.args[1].endswith("/auth/login"))
 
+    def test_qbittorrent_add_sends_arr_category(self):
+        session = Mock(headers={})
+        session.request.return_value = Mock(status_code=204, text="", ok=True, is_redirect=False)
+        clients.QBittorrent({}, session, category="sonarr").add("magnet:?xt=urn:btih:example")
+        self.assertEqual(session.request.call_args.kwargs["data"]["category"], "sonarr")
+
     def test_existing_hash_does_not_send(self):
         client = Mock()
         client.contains.return_value = True

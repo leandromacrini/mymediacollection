@@ -516,7 +516,7 @@ $(function () {
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
                         body: JSON.stringify({source: item.source, release_id: item.release_id,
-                            release_url: item.release_url || '', season: item.season})
+                            release_url: item.release_url || '', season: item.season, origin: isTv ? 'sonarr' : 'radarr'})
                     });
                     outcomes.set(key, data.files);
                 } catch (error) {

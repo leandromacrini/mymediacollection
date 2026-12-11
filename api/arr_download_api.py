@@ -40,8 +40,9 @@ def ed2k_hash(link):
 
 
 class QBittorrent:
-    def __init__(self, cfg, session):
+    def __init__(self, cfg, session, *, category=None):
         self.session = session
+        self.category = category
         self.url = (cfg.get("qbittorrent_url") or QB_SETTINGS[0][2]).rstrip("/")
         parsed = urlsplit(self.url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.query or parsed.fragment:
@@ -67,8 +68,11 @@ class QBittorrent:
         return any(str(item.get("hash") or "").lower() == file_hash for item in items)
 
     def add(self, link):
-        response = self.call("POST", "torrents/add", data={"urls": link})
-        if response.text.strip() != "Ok.":
+        data = {"urls": link}
+        if self.category:
+            data["category"] = self.category
+        response = self.call("POST", "torrents/add", data=data)
+        if response.status_code != 204 and response.text.strip() != "Ok.":
             raise requests.RequestException("qBittorrent Docker ha rifiutato il magnet.")
 
 
