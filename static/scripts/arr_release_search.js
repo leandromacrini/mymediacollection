@@ -101,6 +101,13 @@ $(function () {
         if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
         return data;
     }
+    function releaseQuery(row) {
+        return new URLSearchParams({
+            q: row.title || '', year: row.year || '', tvdbid: row.tvdb_id || '',
+            tmdbid: row.tmdb_id || '', imdbid: row.imdb_id || ''
+        });
+    }
+
     async function search(rows) {
         if (searchRun || !rows.length) return;
         const run = {stopped: false, controller: null};
@@ -119,10 +126,7 @@ $(function () {
                 const controller = new AbortController();
                 run.controller = controller;
                 const timer = setTimeout(() => controller.abort(), 20000);
-                const params = new URLSearchParams({
-                    q: row.title || '', year: row.year || '', tvdbid: row.tvdb_id || '',
-                    tmdbid: row.tmdb_id || '', imdbid: row.imdb_id || ''
-                });
+                const params = releaseQuery(row);
                 try {
                     const data = await readJson('/api/arr/releases/search/' + (isTv ? 'tv' : 'movie') + '?' + params,
                         {signal: controller.signal});
@@ -204,6 +208,38 @@ $(function () {
         body.find('.arr-release-choice').prop('disabled', downloading);
     }
 
+    function renderAnimeWorld(container, items) {
+        if (!items.length) {
+            container.html('<p class="small text-muted mb-0">Nessun risultato pertinente su AnimeWorld.</p>');
+            return;
+        }
+        const rows = items.map(item => {
+            const match = item.match;
+            const details = [item.year, item.episodes ? 'Episodi: ' + item.episodes : '', item.language?.toUpperCase(),
+                'Pertinenza testuale ' + match.score, ...(match.notes || [])];
+            return '<tr><td>' + esc(item.title) + '<small class="d-block text-muted">' +
+                details.filter(Boolean).map(esc).join(' · ') + '</small></td>' +
+                '<td class="text-end text-nowrap">' + originalLink(item.url) + '</td></tr>';
+        }).join('');
+        container.html('<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
+            '<thead><tr><th scope="col">AnimeWorld</th><th scope="col" class="text-end">Azioni</th></tr></thead>' +
+            '<tbody>' + rows + '</tbody></table></div>');
+    }
+
+    async function searchAnimeWorld(row, entry, button, container) {
+        button.prop('disabled', true).text('Ricerca su AnimeWorld…');
+        container.text('');
+        try {
+            entry.animeworld = await readJson('/api/arr/releases/animeworld/' + (isTv ? 'tv' : 'movie') +
+                '?' + releaseQuery(row), {signal: AbortSignal.timeout(20000)});
+            renderAnimeWorld(container, entry.animeworld.items);
+            button.prop('hidden', true);
+        } catch (error) {
+            container.text(error.name === 'TimeoutError' ? 'AnimeWorld non ha risposto in tempo.' : error.message);
+            button.prop('disabled', false).text('Riprova su AnimeWorld');
+        }
+    }
+
     function showCandidates(row, entry) {
         showingSummary = false;
         candidateItems = entry.items;
@@ -231,7 +267,9 @@ $(function () {
             (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
                 '<thead><tr><th scope="col" class="text-center"><span class="visually-hidden">Selezione</span></th>' +
                 '<th scope="col">Release</th><th scope="col" class="text-end">Azioni</th></tr></thead><tbody>' +
-                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata nella cache.</p>'))
+                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata nella cache.</p>') +
+            '<div class="mt-3"><button type="button" class="btn btn-sm btn-outline-primary arr-release-animeworld">Cerca su AnimeWorld</button>' +
+            '<div class="arr-animeworld-results mt-2" aria-live="polite"></div></div>')
             .on('change', '.arr-release-choice', function () {
                 const item = entry.items[Number(this.dataset.index)];
                 const key = releaseKey(item);
@@ -241,7 +279,14 @@ $(function () {
             })
             .on('click', '.arr-release-download-one', function () {
                 downloadReleases([entry.items[Number(this.dataset.index)]]);
+            })
+            .on('click', '.arr-release-animeworld', function () {
+                searchAnimeWorld(row, entry, $(this), body.find('.arr-animeworld-results'));
             });
+        if (entry.animeworld) {
+            body.find('.arr-release-animeworld').prop('hidden', true);
+            renderAnimeWorld(body.find('.arr-animeworld-results'), entry.animeworld.items);
+        }
         refreshCandidateActions();
         modal.show();
     }

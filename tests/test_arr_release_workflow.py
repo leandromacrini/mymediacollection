@@ -39,6 +39,17 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertIn("Titolo parziale o variante", matches["1"]["notes"])
         self.assertNotIn("id_match", matches["3"])
 
+    def test_animeworld_prioritizes_title_and_year(self):
+        items = [
+            {"name": "Cowboy Bebop (ITA)", "link": "https://example.com/play/bebop", "year": "1998", "episodes": 26},
+            {"name": "Cowboy Bebop: The Movie", "link": "https://example.com/play/movie", "year": "2001"},
+        ]
+        with patch.object(arr_releases.animeworld_api, "find_releases", return_value=items) as find:
+            results = arr_releases._animeworld_candidates(["Cowboy Bebop", "Other title"], 1998)
+        find.assert_called_once_with("Cowboy Bebop")
+        self.assertEqual(results[0]["title"], "Cowboy Bebop (ITA)")
+        self.assertIn("Anno diverso", results[1]["match"]["notes"])
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()

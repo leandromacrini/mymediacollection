@@ -1,5 +1,7 @@
 import animeworld as aw
 from dataclasses import dataclass
+from functools import lru_cache
+from time import monotonic
 
 #aw.SES.base_url = "https://www.animeworld.so"
 
@@ -44,3 +46,13 @@ def search_animeworld_for_wanted(title: str):
     results = aw.find(title)
     return [AWMedia(id=r['id'], title=r['title'], link=r['link'], cover=r['cover'], episodes=r['episodes']) for r in results]
 
+
+
+@lru_cache(maxsize=256)
+def _cached_release_search(title, window):
+    return find(title)
+
+
+def find_releases(title):
+    # Rotate short-lived results without changing the existing AnimeWorld page.
+    return _cached_release_search(title, int(monotonic() // 300))

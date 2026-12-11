@@ -1,23 +1,29 @@
 from threading import Lock
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 from flask import Blueprint, current_app, jsonify, request
 
 from api import arr_download_api as clients
-from api import ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser
+from api import animeworld_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser
 from app.extensions import db
 
 bp = Blueprint("arr_releases", __name__)
 _download_lock = Lock()
+_animeworld_lock = Lock()
+
+
+def _search_params(kind):
+    params = {key: request.args.get(key, "") for key in ("q", "year", "tvdbid", "tmdbid", "imdbid")}
+    return {**params, "kind": kind, "cache_only": True}
 
 
 @bp.get("/api/arr/releases/search/<kind>")
 def search(kind):
     if kind not in ("tv", "movie"):
         return jsonify(error="Tipo di contenuto non valido."), 404
-    params = {key: request.args.get(key, "") for key in ("q", "year", "tvdbid", "tmdbid", "imdbid")}
-    params.update(kind=kind, cache_only=True)
+    params = _search_params(kind)
     context = extended_search_api._build_resolver_context(kind, params)
     resolved = extended_search_api._resolver_items(context)
     items = []
@@ -35,6 +41,61 @@ def search(kind):
     if not resolved:
         errors.append("Alias del resolver non disponibili. Ricerca eseguita con il titolo del catalogo.")
     return jsonify(items=items, errors=errors)
+
+
+def _animeworld_candidates(terms, expected_year):
+    aliases = [(term, extended_search_api._cache_title(term)) for term in terms]
+    queries = {}
+    for term, normalized in aliases:
+        if normalized:
+            queries.setdefault(normalized, term)
+    items = {}
+    for query in list(queries.values())[:2]:
+        for raw in animeworld_api.find_releases(query):
+            link = raw.get("link") or ""
+            parsed = urlsplit(link)
+            if parsed.scheme != "https" or not parsed.hostname or not parsed.path.startswith("/play/"):
+                continue
+            title = raw.get("name") or ""
+            title_for_match = re.sub(r"\s*\(ITA\)\s*$", "", title, flags=re.I)
+            item = {"title_hint": title_for_match, "clean_title": raw.get("jtitle")}
+            extended_search_api._cache_match(item, None, None, None, aliases)
+            year = extended_search_api._extract_year(raw.get("year"))
+            match = item["match"]
+            match["matched_year"] = year
+            if expected_year and year and expected_year != year:
+                match["score"] = max(0, match["score"] - 10)
+                match["notes"].append("Anno diverso")
+            if match["score"] < 35:
+                continue
+            items[link] = {
+                "title": title, "url": link, "year": year,
+                "episodes": raw.get("episodes"), "language": raw.get("language"),
+                "match": match,
+            }
+        if any(item["match"]["score"] == 100 for item in items.values()):
+            break
+    return sorted(items.values(), key=lambda item: -item["match"]["score"])
+
+
+@bp.get("/api/arr/releases/animeworld/<kind>")
+def animeworld_search(kind):
+    if kind not in ("tv", "movie"):
+        return jsonify(error="Tipo di contenuto non valido."), 404
+    if not _animeworld_lock.acquire(blocking=False):
+        return jsonify(error="AnimeWorld sta già cercando un altro titolo. Riprova tra poco."), 429
+    try:
+        params = _search_params(kind)
+        context = extended_search_api._build_resolver_context(kind, params)
+        resolved = extended_search_api._resolver_items(context)
+        terms = extended_search_api._search_terms(params, resolved)
+        items = _animeworld_candidates(terms, extended_search_api._resolved_year(resolved, params))
+    except Exception as exc:
+        current_app.logger.warning("Ricerca AnimeWorld fallita (%s)", type(exc).__name__)
+        return jsonify(error="AnimeWorld non ha risposto correttamente. Riprova tra poco."), 502
+    finally:
+        _animeworld_lock.release()
+    return jsonify(items=items)
 
 
 def _download(source, release_id, release_url, session):
