@@ -51,7 +51,7 @@ class QBittorrent:
         password = cfg.get("qbittorrent_password")
         if username or password:
             login = self.call("POST", "auth/login", data={"username": username or "", "password": password or ""})
-            if login.text.strip() != "Ok.":
+            if login.status_code != 204 and login.text.strip() != "Ok.":
                 raise ClientAttention("Accesso a qBittorrent Docker rifiutato. Controlla i Settings.")
 
     def call(self, method, path, **kwargs):

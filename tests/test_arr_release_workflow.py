@@ -54,6 +54,12 @@ class ArrReleaseTest(unittest.TestCase):
         link = f"ed2k://|file|Film.iso|42|{ed_hash}|h={aich_hash}|/"
         self.assertEqual(clients.ed2k_hash(link), ed_hash.lower())
 
+    def test_qbittorrent_login_accepts_no_content(self):
+        session = Mock(headers={})
+        session.request.return_value = Mock(status_code=204, text="", ok=True, is_redirect=False)
+        clients.QBittorrent({"qbittorrent_username": "test", "qbittorrent_password": "test"}, session)
+        self.assertTrue(session.request.call_args.args[1].endswith("/auth/login"))
+
     def test_existing_hash_does_not_send(self):
         client = Mock()
         client.contains.return_value = True
