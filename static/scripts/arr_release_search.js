@@ -52,7 +52,12 @@ $(function () {
     let showingSummary = false;
     let candidateItems = [];
     let displayedEntry = null;
-    modalEl.addEventListener('hidden.bs.modal', () => { displayedEntry = null; });
+    let metadataRun;
+    function leaveCandidates() {
+        displayedEntry = null;
+        metadataRun?.controller.abort();
+    }
+    modalEl.addEventListener('hide.bs.modal', leaveCandidates);
 
     function library(row) {
         const path = String(row.path || '');
@@ -172,7 +177,7 @@ $(function () {
     }
     $('#arr-release-search').on('click', () => search(table.rows({search: 'applied'}).data().toArray()));
     $('#arr-release-stop').on('click', stop);
-    window.addEventListener('pagehide', () => { leaving = true; stop(); });
+    window.addEventListener('pagehide', () => { leaving = true; stop(); leaveCandidates(); });
     window.addEventListener('pageshow', event => {
         if (event.persisted) window.location.reload();
         else leaving = false;
@@ -282,42 +287,78 @@ $(function () {
                 'aria-label="Link magnet" readonly value="' + esc(link) + '">').join('') + '</details>' : '');
     }
 
-    async function loadReleaseMetadata(row, entry, item, button) {
+    function canReadMetadata(item) {
+        return item.downloadable !== false;
+    }
+
+    function metadataMarkup(item, index) {
+        const label = item.links_hidden ? 'Sblocca magnet con «Grazie»' : 'Riprova a leggere i dettagli';
+        const pending = !item.metadataLoaded && !item.metadataError && canReadMetadata(item);
+        const button = item.metadataError || item.links_hidden ?
+            '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
+            '"' + (item.metadataLoading ? ' disabled' : '') + '>' + label + '</button>' : '';
+        return releaseMetadata(item) + button +
+            (pending ? '<small class="d-block text-muted">' +
+                (item.metadataLoading ? 'Lettura dei dettagli…' : 'Dettagli in attesa') + '</small>' : '') +
+            (item.metadataError ? '<small class="d-block text-danger" role="status">' + esc(item.metadataError) + '</small>' : '');
+    }
+
+    function refreshItemMetadata(entry, item) {
+        if (displayedEntry !== entry) return;
+        const index = candidateItems.indexOf(item);
+        if (index >= 0) body.find('.arr-release-metadata-cell[data-index="' + index + '"]').html(metadataMarkup(item, index));
+    }
+
+    async function loadReleaseMetadata(entry, item, {unlock = false, controller} = {}) {
+        if (item.metadataLoading) return;
         item.metadataLoading = true;
         item.metadataError = '';
-        button.prop('disabled', true).text('Lettura del post…');
+        refreshItemMetadata(entry, item);
         try {
             const params = new URLSearchParams({release_id: item.release_id, release_url: item.release_url});
-            const signal = AbortSignal.timeout(20000);
-            const data = item.source === 'mircrew' ? await readJson('/api/arr/releases/mircrew-metadata', {
+            const timeout = AbortSignal.timeout(20000);
+            const signal = controller ? AbortSignal.any([controller.signal, timeout]) : timeout;
+            const source = item.source === 'ddunlimited' ? 'ddu' : item.source;
+            const endpoint = '/api/arr/releases/' + source + '-metadata';
+            const data = unlock ? await readJson(endpoint, {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({release_id: item.release_id}), signal
-            }) : await readJson('/api/arr/releases/' +
-                (item.source === 'animeworld' ? 'animeworld-metadata' : 'ddu-metadata') + '?' + params, {signal});
-            item.created_at = data.created_at || item.created_at;
-            item.size_bytes = data.size_bytes || item.size_bytes;
-            item.file_count = data.file_count;
-            item.link_count = data.link_count;
-            item.links_hidden = data.links_hidden;
-            item.magnet_links = data.magnet_links;
-            item.sample_file = data.sample_file;
-            item.sample_size = data.sample_size;
-            item.sample_kind = data.sample_kind;
-            item.metadataLoaded = true;
+            }) : await readJson(endpoint + '?' + params, {signal});
+            Object.assign(item, data, {
+                created_at: data.created_at || item.created_at,
+                size_bytes: data.size_bytes || item.size_bytes,
+                metadataLoaded: true
+            });
         } catch (error) {
-            item.metadataError = error.name === 'TimeoutError' ? 'La lettura del post ha superato il tempo di attesa.' : error.message;
+            if (!controller?.signal.aborted) {
+                item.metadataError = error.name === 'TimeoutError' ? 'La lettura ha superato il tempo di attesa.' : error.message;
+            }
         } finally {
             item.metadataLoading = false;
-            if (displayedEntry === entry && !showingSummary) {
-                const scrollTop = body.scrollTop();
-                showCandidates(row, entry);
-                body.scrollTop(scrollTop);
+            refreshItemMetadata(entry, item);
+        }
+    }
+
+    async function readPendingMetadata() {
+        if (metadataRun || !displayedEntry || downloading) return;
+        const run = {entry: displayedEntry, controller: new AbortController()};
+        metadataRun = run;
+        try {
+            while (displayedEntry === run.entry && !run.controller.signal.aborted && !downloading) {
+                const item = candidateItems.find(candidate => canReadMetadata(candidate) &&
+                    !candidate.metadataLoaded && !candidate.metadataError && !candidate.metadataLoading);
+                if (!item) break;
+                await loadReleaseMetadata(run.entry, item, {controller: run.controller});
             }
+        } finally {
+            metadataRun = null;
+            if (displayedEntry && (displayedEntry !== run.entry || run.controller.signal.aborted)) readPendingMetadata();
         }
     }
 
     function showCandidates(row, entry) {
         showingSummary = false;
+        if (displayedEntry !== entry) leaveCandidates();
         displayedEntry = entry;
         candidateItems = [];
         downloadButton.prop('hidden', true);
@@ -328,12 +369,6 @@ $(function () {
             const index = candidateItems.push(item) - 1;
             const match = item.match || {};
             const details = ['Pertinenza testuale ' + match.score, ...(match.notes || [])];
-            const metadataLabel = {mircrew: 'Leggi dettagli e magnet', animeworld: 'Leggi dimensione e formato',
-                ddunlimited: 'Leggi data e dimensione'}[item.source];
-            const metadataButton = item.downloadable !== false && !item.metadataLoaded ?
-                '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
-                '"' + (item.metadataLoading ? ' disabled' : '') + '>' +
-                (item.metadataLoading ? 'Lettura dei dettagli…' : metadataLabel) + '</button>' : '';
             const downloadable = item.downloadable !== false;
             const key = releaseKey(item);
             const chosen = selected.get(key)?.item;
@@ -342,15 +377,14 @@ $(function () {
                 chosen.release_id = item.release_id;
             }
             const season = downloadable && item.source === 'animeworld' && isTv ?
-                '<label class="small mt-1">Stagione Sonarr <input class="form-control form-control-sm d-inline-block w-auto arr-release-season" ' +
+                '<label class="small mt-1">Numera come stagione <input class="form-control form-control-sm d-inline-block w-auto arr-release-season" ' +
                 'type="number" min="0" max="99" required data-index="' + index + '" value="' + esc(item.season) + '"></label>' : '';
             return '<tr><td class="text-center">' + (downloadable ? '<input class="form-check-input arr-release-choice" type="checkbox" data-index="' + index +
                 '" aria-label="Seleziona ' + esc(item.title_hint || item.clean_title) + '"' +
                 (selected.has(key) ? ' checked' : '') + '>' : '') + '</td>' +
-                '<td><strong>' + esc(item.title_hint || item.clean_title) + '</strong>' + releaseMetadata(item) +
-                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
-                metadataButton + (item.metadataError ? '<small class="d-block text-danger" role="status">' +
-                esc(item.metadataError) + '</small>' : '') + season +
+                '<td><strong>' + esc(item.title_hint || item.clean_title) + '</strong>' +
+                '<div class="arr-release-metadata-cell" data-index="' + index + '">' + metadataMarkup(item, index) + '</div>' +
+                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' + season +
                 '<div class="arr-release-outcome small" role="status"></div></td>' +
                 '<td class="text-end arr-release-actions"><div class="d-inline-flex gap-1">' +
                 originalLink(item.release_url) +
@@ -367,7 +401,9 @@ $(function () {
             return '<tbody><tr class="table-secondary"><th scope="rowgroup" colspan="3">' +
                 label + ' (' + items.length + ')</th></tr>' + items.map(renderCandidate).join('') + '</tbody>';
         }).join('');
-        body.off('change click').html(warnings +
+        const seasonHint = isTv && candidateItems.some(item => item.source === 'animeworld' && canReadMetadata(item)) ?
+            '<p class="small text-muted mb-2">AnimeWorld usa la stagione indicata nei nomi dei file (S01E01, S02E01). Usa 0 per gli speciali.</p>' : '';
+        body.off('change click').html(warnings + seasonHint +
             (groups ? '<label class="d-inline-flex align-items-center gap-2 mb-2">Ordina per portale e' +
                 '<select class="form-select form-select-sm w-auto arr-release-order">' +
                 '<option value="relevance">Pertinenza</option><option value="title">Titolo A–Z</option></select></label>' +
@@ -401,7 +437,8 @@ $(function () {
                 if (chosen) chosen.item.season = item.season;
             })
             .on('click', '.arr-release-metadata', function () {
-                loadReleaseMetadata(row, entry, candidateItems[Number(this.dataset.index)], $(this));
+                const item = candidateItems[Number(this.dataset.index)];
+                loadReleaseMetadata(entry, item, {unlock: item.source === 'mircrew' && item.links_hidden});
             })
             .on('click', '.arr-release-download-one', function () {
                 const season = this.closest('tr').querySelector('.arr-release-season');
@@ -411,6 +448,7 @@ $(function () {
         body.find('.arr-release-order').val(releaseOrder);
         refreshCandidateActions();
         modal.show();
+        readPendingMetadata();
     }
 
     tableElement.on('click', '.arr-release-result', async function () {
@@ -449,6 +487,7 @@ $(function () {
 
     summaryButton.on('click', function () {
         showingSummary = true;
+        leaveCandidates();
         downloadButton.prop('hidden', false);
         $(modalEl).find('.modal-title').text('Release selezionate');
         renderSummary();
@@ -462,6 +501,7 @@ $(function () {
     async function downloadReleases(items) {
         if (downloading || !items.length) return;
         downloading = true;
+        metadataRun?.controller.abort();
         stop();
         refreshDownloadView();
         try {
@@ -487,6 +527,7 @@ $(function () {
         } finally {
             downloading = false;
             refreshDownloadView();
+            readPendingMetadata();
         }
     }
 
