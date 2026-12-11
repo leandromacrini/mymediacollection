@@ -5,7 +5,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 import requests
 
-mcp = FastMCP("MMC", stateless_http=True)
+mcp = FastMCP("MMC")
 BASE = "http://127.0.0.1:5000"
 READ = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": True}
 Page = Annotated[int, Field(ge=1)]
@@ -92,4 +92,4 @@ def animeworld_metadata(release_id: str) -> dict:
 
 
 if __name__ == "__main__":
-    mcp.run(transport="http", host="0.0.0.0", port=5001)
+    mcp.run(transport="http", host="0.0.0.0", port=5001, stateless_http=True)
