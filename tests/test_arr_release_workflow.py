@@ -84,6 +84,11 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertNotIn("season", session.get.call_args.kwargs["params"])
         self.assertEqual(client.category, "radarr")
 
+    def test_ddu_reads_original_post_date_with_italian_month(self):
+        html = '<div class="postbody"><p class="author">da Autore » 19 mag 2019 05:57 am</p></div>'
+        html += '<div class="postbody"><p class="author">da Risposta » 26 mag 2019 03:16 pm</p></div>'
+        self.assertEqual(arr_releases.ddunlimited_api._extract_created_at(html), "2019-05-19T05:57:00+00:00")
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()

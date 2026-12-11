@@ -73,6 +73,7 @@ def _animeworld_candidates(terms, expected_year):
             items[link] = {
                 "source": "animeworld", "title_hint": title, "release_url": link, "year": year,
                 "episodes": raw.get("episodes"), "language": raw.get("language"),
+                "catalog_added_at": raw.get("createdAt"),
                 "match": match,
             }
         if any(item["match"]["score"] == 100 for item in items.values()):
@@ -129,6 +130,28 @@ def animeworld_search(kind):
     finally:
         _animeworld_lock.release()
     return jsonify(items=_animeworld_release_items(items, kind))
+
+
+@bp.get("/api/arr/releases/ddu-metadata")
+def ddu_metadata():
+    release_url = request.args.get("release_url", "")
+    release_id = request.args.get("release_id", "")
+    candidate = ddunlimited_api.get_cached_release(release_url)
+    if not candidate or str(candidate.topic_id or "") != release_id:
+        return jsonify(error="Release DDUnlimited assente dalla cache. Ripeti la ricerca."), 404
+    try:
+        detail = ddunlimited_api.get_release_ed2k(candidate.detail_url, db)
+    except ddunlimited_browser.DDUBrowserAuthRequired:
+        return jsonify(error="Accedi a DDUnlimited nel browser remoto per leggere il post."), 403
+    except Exception as exc:
+        current_app.logger.warning("Lettura metadati DDUnlimited fallita (%s)", type(exc).__name__)
+        return jsonify(error="Impossibile leggere i dettagli del post DDUnlimited."), 502
+    stats = detail["ed2k_stats"]
+    return jsonify(
+        created_at=detail.get("created_at") or candidate.created_at,
+        size_bytes=stats.get("total_bytes"),
+        file_count=len(detail["ed2k_items"]),
+    )
 
 
 def _download(source, release_id, release_url, session):

@@ -286,29 +286,26 @@ def _parse_quality(text: str | None) -> str | None:
 
 def _extract_created_at(html: str) -> str | None:
     soup = BeautifulSoup(html, "html.parser")
-    candidate_texts: list[str] = []
-    for selector in (".author", ".postprofile", ".postbody", "body"):
-        for node in soup.select(selector):
-            text = node.get_text(" ", strip=True)
-            if text:
-                candidate_texts.append(text)
-        if candidate_texts:
-            break
-    patterns = (
-        "%d/%m/%Y, %H:%M",
-        "%d/%m/%Y %H:%M",
+    author = soup.select_one(".postbody .author, .post .author, .author")
+    if author is None:
+        return None
+    text = author.get_text(" ", strip=True)
+    match = re.search(
+        r"\b(\d{1,2})(?:/(\d{1,2})/|\s+([a-z]{3})\.?\s+)(\d{4}),?\s+(\d{1,2}):(\d{2})(?:\s*([ap]m)\b)?",
+        text, re.I,
     )
-    for text in candidate_texts:
-        match = re.search(r"(\d{2}/\d{2}/\d{4}\s*,?\s*\d{2}:\d{2})", text)
-        if not match:
-            continue
-        raw = " ".join(match.group(1).replace(",", ", ").split()).replace(" ,", ",")
-        for fmt in patterns:
-            try:
-                return datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc).isoformat()
-            except ValueError:
-                continue
-    return None
+    if not match:
+        return None
+    day, numeric_month, month_name, year, hour, minute, meridiem = match.groups()
+    italian_months = ("gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic")
+    try:
+        month = int(numeric_month) if numeric_month else italian_months.index(month_name.lower()) + 1
+        hour = int(hour)
+        if meridiem:
+            hour = hour % 12 + (12 if meridiem.lower() == "pm" else 0)
+        return datetime(int(year), month, int(day), hour, int(minute), tzinfo=timezone.utc).isoformat()
+    except ValueError:
+        return None
 
 
 def parse_list_page(html: str, source: DDUListSource, base_url: str) -> list[DDUItem]:

@@ -241,6 +241,47 @@ $(function () {
         }
     }
 
+    const dateFormat = new Intl.DateTimeFormat('it-IT', {dateStyle: 'medium', timeZone: 'Europe/Rome'});
+
+    function releaseMetadata(item) {
+        const value = item.source === 'animeworld' ? item.catalog_added_at : item.created_at;
+        const timestamp = Date.parse(item.source === "ddunlimited" ? value?.slice(0, 10) : value);
+        const dateLabel = item.source === 'animeworld' ? 'Aggiunta al catalogo' : 'Post';
+        const date = Number.isFinite(timestamp) ? dateLabel + ': ' + dateFormat.format(timestamp) :
+            (item.source === 'animeworld' ? '' : 'Data del post non disponibile');
+        const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toLocaleString('it-IT', {
+            maximumFractionDigits: 2, minimumFractionDigits: item.size_bytes < 1024 ** 3 ? 2 : 0
+        }) + ' GiB' : '';
+        const details = [date, item.quality, item.language?.toUpperCase(), size,
+            item.episodes ? 'Episodi: ' + item.episodes : '',
+            item.file_count ? 'File: ' + item.file_count : '', item.source_name || item.category_label];
+        return '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
+            (item.technical_info ? '<small class="d-block">' + esc(item.technical_info) + '</small>' : '');
+    }
+
+    async function loadReleaseMetadata(row, entry, item, button) {
+        item.metadataLoading = true;
+        item.metadataError = '';
+        button.prop('disabled', true).text('Lettura del post…');
+        try {
+            const params = new URLSearchParams({release_id: item.release_id, release_url: item.release_url});
+            const data = await readJson('/api/arr/releases/ddu-metadata?' + params, {signal: AbortSignal.timeout(20000)});
+            item.created_at = data.created_at || item.created_at;
+            item.size_bytes = data.size_bytes || item.size_bytes;
+            item.file_count = data.file_count;
+            item.metadataLoaded = true;
+        } catch (error) {
+            item.metadataError = error.name === 'TimeoutError' ? 'La lettura del post ha superato il tempo di attesa.' : error.message;
+        } finally {
+            item.metadataLoading = false;
+            if (displayedEntry === entry && !showingSummary) {
+                const scrollTop = body.scrollTop();
+                showCandidates(row, entry);
+                body.scrollTop(scrollTop);
+            }
+        }
+    }
+
     function showCandidates(row, entry) {
         showingSummary = false;
         displayedEntry = entry;
@@ -252,10 +293,11 @@ $(function () {
         function renderCandidate(item) {
             const index = candidateItems.push(item) - 1;
             const match = item.match || {};
-            const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toFixed(2) + ' GiB' : '';
-            const details = [item.category_label, size, item.created_at, item.language?.toUpperCase(),
-                item.episodes ? 'Episodi: ' + item.episodes : '',
-                'Pertinenza testuale ' + match.score, match.matched_alias, match.matched_year, ...(match.notes || [])];
+            const details = ['Pertinenza testuale ' + match.score, ...(match.notes || [])];
+            const metadataButton = item.source === 'ddunlimited' && !item.metadataLoaded ?
+                '<button type="button" class="btn btn-link btn-sm p-0 arr-release-metadata" data-index="' + index +
+                '"' + (item.metadataLoading ? ' disabled' : '') + '>' +
+                (item.metadataLoading ? 'Lettura del post…' : 'Leggi data e dimensione') + '</button>' : '';
             const downloadable = item.downloadable !== false;
             const key = releaseKey(item);
             const chosen = selected.get(key)?.item;
@@ -269,8 +311,10 @@ $(function () {
             return '<tr><td class="text-center">' + (downloadable ? '<input class="form-check-input arr-release-choice" type="checkbox" data-index="' + index +
                 '" aria-label="Seleziona ' + esc(item.title_hint || item.clean_title) + '"' +
                 (selected.has(key) ? ' checked' : '') + '>' : '') + '</td>' +
-                '<td>' + candidateLabel(item) +
-                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' + season +
+                '<td><strong>' + esc(item.title_hint || item.clean_title) + '</strong>' + releaseMetadata(item) +
+                '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
+                metadataButton + (item.metadataError ? '<small class="d-block text-danger" role="status">' +
+                esc(item.metadataError) + '</small>' : '') + season +
                 '<div class="arr-release-outcome small" role="status"></div></td>' +
                 '<td class="text-end arr-release-actions"><div class="d-inline-flex gap-1">' +
                 originalLink(item.release_url) +
@@ -319,6 +363,9 @@ $(function () {
                 item.season = Number.isNaN(this.valueAsNumber) ? null : this.valueAsNumber;
                 const chosen = selected.get(releaseKey(item));
                 if (chosen) chosen.item.season = item.season;
+            })
+            .on('click', '.arr-release-metadata', function () {
+                loadReleaseMetadata(row, entry, candidateItems[Number(this.dataset.index)], $(this));
             })
             .on('click', '.arr-release-download-one', function () {
                 const season = this.closest('tr').querySelector('.arr-release-season');
