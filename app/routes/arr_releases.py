@@ -222,12 +222,12 @@ def ddu_metadata():
     )
 
 
-def _download(source, release_id, release_url, session, *, category=None):
+def _download(source, release_id, release_url, session):
     if source == "mircrew":
         if not mircrew_api.get_release_by_id(release_id):
             raise clients.ClientAttention("Release MIRCrew assente dalla cache. Ripeti la ricerca.")
         try:
-            client = clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session, category=category)
+            client = clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session)
             client.call("GET", "app/version")
         except (requests.RequestException, ValueError) as exc:
             raise clients.ClientAttention("Connessione a qBittorrent Docker non riuscita. Controlla i Settings.") from exc
@@ -259,9 +259,6 @@ def download():
     source = payload["source"]
     release_id = payload.get("release_id", "")
     release_url = payload.get("release_url", "")
-    origin = payload.get("origin")
-    if origin is not None and origin not in ("sonarr", "radarr"):
-        return jsonify(error="Pagina di origine non valida."), 400
     if not isinstance(release_id, str) or not isinstance(release_url, str):
         return jsonify(error="Release non valida."), 400
     if not _download_lock.acquire(blocking=False):
@@ -269,7 +266,7 @@ def download():
     try:
         with requests.Session() as session:
             files = (_download_animeworld(payload, session) if source == "animeworld"
-                     else _download(source, release_id, release_url, session, category=origin))
+                     else _download(source, release_id, release_url, session))
     except (ddunlimited_browser.DDUBrowserAuthRequired, mircrew_browser.MircrewBrowserAuthRequired):
         files = [{"status": "attention", "message": "Accedi al forum nel browser remoto e riprova."}]
     except clients.ClientAttention as exc:
