@@ -9,7 +9,7 @@ ARG FILEBOT_VERSION=5.2.1
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates wget amule-utils \
+    && apt-get install -y --no-install-recommends ca-certificates wget amule-utils libatomic1 \
     && wget -O /tmp/filebot.deb "https://get.filebot.net/filebot/FileBot_${FILEBOT_VERSION}/FileBot_${FILEBOT_VERSION}_amd64.deb" \
     && apt-get install -y --no-install-recommends /tmp/filebot.deb \
     && rm -f /tmp/filebot.deb \

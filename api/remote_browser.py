@@ -3,8 +3,6 @@ from contextlib import suppress
 from urllib.parse import urlparse
 
 import requests
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 DEFAULT_CDP_URL = "http://192.168.1.161:9223"
@@ -179,8 +177,8 @@ def get_browser_status(*, base_url: str, check_session: bool = True) -> dict[str
                     page.close()
                 with suppress(Exception):
                     browser.close()
-    except (PlaywrightError, PlaywrightTimeoutError) as exc:
-        status["state"] = "browser_unavailable"
-        status["label"] = "Browser offline"
+    except Exception as exc:
+        status["state"] = "session_unknown"
+        status["label"] = "Stato non verificato"
         status["error"] = str(exc)
     return status
