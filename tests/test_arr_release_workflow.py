@@ -1,0 +1,82 @@
+import base64
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import requests
+from flask import Flask
+
+from api import arr_download_api as clients
+from api import extended_search_api as search
+with patch("core.db_core.MediaDB"):
+    from app.routes import arr_releases
+    from app.routes.sonarr import _missing_episodes
+
+
+class ArrReleaseTest(unittest.TestCase):
+    def test_sonarr_counts_episode_associations_including_specials(self):
+        # Four episodes are associated with files, even if a single file covers all four.
+        seasons = [
+            {"seasonNumber": 1, "statistics": {"totalEpisodeCount": 5, "episodeFileCount": 4}},
+            {"seasonNumber": 0, "monitored": False,
+             "statistics": {"totalEpisodeCount": 3, "episodeFileCount": 1}},
+        ]
+        self.assertEqual(_missing_episodes(seasons), {"missing_episodes": 1, "missing_specials": 2})
+        self.assertIsNone(_missing_episodes([{"seasonNumber": 0}])["missing_specials"])
+
+    def test_cache_ranks_title_and_flags_spinoff_and_category(self):
+        rows = [
+            SimpleNamespace(title="Avatar: La leggenda di Korra (2012)", topic_id=1, media_type="series"),
+            SimpleNamespace(title="Avatar (2009)", topic_id=2, media_type="movie"),
+            SimpleNamespace(title="Avatar (2005) S01", topic_id=3, media_type="series"),
+        ]
+        results = search._build_ddu_response(
+            {"q": "Avatar", "year": 2005, "kind": "tv", "cache_only": True}, {}, [], rows, None
+        )
+        self.assertEqual(results[0]["release_id"], "3")
+        matches = {item["release_id"]: item["match"] for item in results}
+        self.assertIn("Categoria diversa", matches["2"]["notes"])
+        self.assertIn("Titolo parziale o variante", matches["1"]["notes"])
+        self.assertNotIn("id_match", matches["3"])
+
+    def test_hash_normalization(self):
+        hex_hash = "0123456789abcdef0123456789abcdef01234567"
+        base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()
+        self.assertEqual(clients.magnet_hash(f"magnet:?xt=urn%3Abtih%3A{base32_hash}"), hex_hash)
+        self.assertEqual(clients.magnet_hash(f"magnet:?xt=urn:btih:{hex_hash.upper()}"), hex_hash)
+        self.assertIsNone(clients.magnet_hash("magnet:?xt=urn:btih:bad"))
+        ed_hash = "0123456789ABCDEF" * 2
+        self.assertEqual(clients.ed2k_hash(f"ed2k://|file|Speciale.mkv|42|{ed_hash}|/"), ed_hash.lower())
+
+    def test_existing_hash_does_not_send(self):
+        client = Mock()
+        client.contains.return_value = True
+        self.assertEqual(clients.add_verified(client, "Speciale", "link", "hash")["status"], "present")
+        client.add.assert_not_called()
+
+    def test_timeout_checks_client_without_retrying_add(self):
+        client = Mock()
+        client.contains.side_effect = [False, True]
+        client.add.side_effect = requests.Timeout()
+        result = clients.add_verified(client, "Speciale", "link", "hash")
+        self.assertEqual(result["status"], "added")
+        client.add.assert_called_once_with("link")
+
+    def test_failed_inventory_check_blocks_add(self):
+        client = Mock()
+        client.contains.side_effect = requests.Timeout()
+        self.assertEqual(clients.add_verified(client, "Speciale", "link", "hash")["status"], "error")
+        client.add.assert_not_called()
+
+    def test_download_accepts_explicit_json_and_reports_outcomes(self):
+        app = Flask(__name__)
+        app.register_blueprint(arr_releases.bp)
+        with app.test_client() as browser, patch.object(arr_releases, "_download") as download:
+            download.return_value = [{"name": "Speciale", "status": "present"}]
+            url = "/api/arr/releases/download"
+            self.assertEqual(browser.get(url).status_code, 405)
+            self.assertEqual(browser.post(url, data={"source": "mircrew"}).status_code, 400)
+            download.assert_not_called()
+            response = browser.post(url, json={"source": "mircrew", "release_id": "42"})
+            self.assertEqual(response.json["files"], download.return_value)
+            self.assertEqual(download.call_args.args[:3], ("mircrew", "42", ""))

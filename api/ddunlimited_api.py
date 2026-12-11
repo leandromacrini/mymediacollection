@@ -733,6 +733,17 @@ def get_cache_status() -> dict:
         }
 
 
+def get_cached_releases() -> dict[str, DDUItem]:
+    """Return the cache snapshot for read-only indexing."""
+    _load_cache_from_disk()
+    with _CACHE_LOCK:
+        return _CACHE["items"]
+
+
+def get_cached_release(detail_url: str) -> DDUItem | None:
+    return get_cached_releases().get(normalize_detail_url(detail_url))
+
+
 def search_cache(query: str, max_results: int = 200) -> list[DDUItem]:
     if not query:
         return []

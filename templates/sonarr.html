@@ -34,6 +34,9 @@
             <th>Year</th>
             <th>TVDb ID</th>
             <th>Monitored</th>
+            <th>Episodi mancanti</th>
+            <th>Speciali mancanti</th>
+            <th>Release</th>
         </tr>
     </thead>
     <tbody></tbody>
@@ -91,4 +94,5 @@
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
 <script src="{{ url_for('static', filename='scripts/sonarr.js') }}"></script>
+<script src="{{ url_for('static', filename='scripts/arr_release_search.js') }}"></script>
 {% endblock %}

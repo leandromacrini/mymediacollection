@@ -4,6 +4,7 @@ from bs4 import BeautifulSoup
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 from urllib.parse import urljoin
 
+from api import arr_download_api
 from api import ddunlimited_api
 from api import ddunlimited_browser
 from api import emule_api
@@ -78,6 +79,7 @@ def _test_emule(cfg: dict[str, str]) -> tuple[bool, str]:
 
 @bp.route("/settings", methods=["GET", "POST"])
 def settings_view():
+    db.ensure_service_settings(arr_download_api.QB_SERVICE, "Download delle release MIRCrew", arr_download_api.QB_SETTINGS)
     services = db.get_services()
     radarr_options = {"root_folders": [], "profiles": []}
     sonarr_options = {"root_folders": [], "profiles": []}
@@ -106,7 +108,9 @@ def settings_view():
         for setting in service.settings:
             form_key = f"setting_{setting.key}"
             if form_key in request.form:
-                setting.value = request.form[form_key]
+                value = request.form[form_key]
+                if setting.key != "qbittorrent_password" or value:
+                    setting.value = value
 
         if action == "save":
             service.save_service_settings(db)
@@ -125,6 +129,8 @@ def settings_view():
                 ok, message = _test_animeworld(cfg)
             elif service.name == "DDUnlimited":
                 ok, message = _test_ddunlimited(cfg)
+            elif service.name == arr_download_api.QB_SERVICE:
+                ok, message = arr_download_api.test_connection(cfg)
             elif service.name == "Emule":
                 ok, message = _test_emule(cfg)
 

@@ -9,7 +9,7 @@ ARG FILEBOT_VERSION=5.2.1
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates wget \
+    && apt-get install -y --no-install-recommends ca-certificates wget amule-utils \
     && wget -O /tmp/filebot.deb "https://get.filebot.net/filebot/FileBot_${FILEBOT_VERSION}/FileBot_${FILEBOT_VERSION}_amd64.deb" \
     && apt-get install -y --no-install-recommends /tmp/filebot.deb \
     && rm -f /tmp/filebot.deb \
@@ -27,6 +27,9 @@ COPY main.py ./
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+ARG MMC_REVISION=unknown
+LABEL org.opencontainers.image.revision=$MMC_REVISION
 
 EXPOSE 5000
 

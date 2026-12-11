@@ -1,23 +1,21 @@
 #sonarr_table {
     table-layout: fixed;
     width: 100%;
+    min-width: 860px;
 }
-#sonarr_table th,
 #sonarr_table td {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-#sonarr_table th:nth-child(1),
-#sonarr_table td:nth-child(1) { width: 35%; }
-#sonarr_table th:nth-child(2),
-#sonarr_table td:nth-child(2) { width: 25%; }
-#sonarr_table th:nth-child(3),
-#sonarr_table td:nth-child(3) { width: 10%; }
-#sonarr_table th:nth-child(4),
-#sonarr_table td:nth-child(4) { width: 15%; }
-#sonarr_table th:nth-child(5),
-#sonarr_table td:nth-child(5) { width: 10%; }
+#sonarr_table th:nth-child(1) { width: 26%; }
+#sonarr_table th:nth-child(2) { width: 21%; }
+#sonarr_table th:nth-child(3) { width: 6%; }
+#sonarr_table th:nth-child(4) { width: 8%; }
+#sonarr_table th:nth-child(5) { width: 9%; }
+#sonarr_table th:nth-child(6) { width: 8%; }
+#sonarr_table th:nth-child(7) { width: 8%; }
+#sonarr_table th:nth-child(8) { width: 14%; }
 .sonarr-skeleton {
     display: grid;
     gap: 10px;

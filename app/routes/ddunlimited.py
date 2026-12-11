@@ -275,6 +275,7 @@ def _extended_params() -> dict:
         "categories": (request.args.get("categories") or "").strip() or None,
         "limit": request.args.get("limit", type=int) or 50,
         "offset": request.args.get("offset", type=int) or 0,
+        "cache_only": request.args.get("cache_only") == "1",
     }
 
 

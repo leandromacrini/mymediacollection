@@ -1,5 +1,8 @@
 import os
 import re
+import unicodedata
+from collections import defaultdict
+from threading import Lock
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -159,6 +162,65 @@ def _match_score(title: str, aliases: list[str], expected_year: int | None) -> d
     }
 
 
+_CACHE_INDEX_LOCK = Lock()
+_CACHE_INDEXES = {}
+
+
+def _cache_title(value):
+    decomposed = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return _normalize("".join(char for char in decomposed if not unicodedata.combining(char)))
+
+
+def _cached_title_candidates(source, snapshot, rows, title_of, terms):
+    """Reuse the normalized title index until the source replaces its snapshot."""
+    with _CACHE_INDEX_LOCK:
+        indexed = _CACHE_INDEXES.get(source)
+        if indexed is None or indexed[0] is not snapshot:
+            candidates = list(rows)
+            postings = defaultdict(set)
+            for index, row in enumerate(candidates):
+                for token in set(_cache_title(title_of(row)).split()):
+                    postings[token].add(index)
+            indexed = (snapshot, candidates, postings)
+            _CACHE_INDEXES[source] = indexed
+
+    _, candidates, postings = indexed
+    matches = set()
+    for term in terms:
+        tokens = set(_cache_title(term).split())
+        if tokens:
+            buckets = sorted((postings.get(token, set()) for token in tokens), key=len)
+            matches.update(buckets[0].intersection(*buckets[1:]))
+    return [candidates[index] for index in sorted(matches)]
+
+
+def _cache_match(item, kind, expected_year, category_kind, aliases):
+    raw = re.sub(r"\[[^\]]*\]", " ", str(item["title_hint"] or item["clean_title"] or ""))
+    title = _cache_title(raw)
+    title = re.split(
+        r"\b(?:s\d{1,2}(?:e\d+)?|stagione|season|\d{3,4}p|webdl|web|bluray|bdrip|dvdrip|ita|19\d{2}|20\d{2})\b",
+        title, maxsplit=1,
+    )[0].strip()
+    ranked = [(fuzz.ratio(title, alias), term) for term, alias in aliases]
+    similarity, alias = max(ranked, default=(0, None))
+    candidate_year = _extract_year(item["title_hint"])
+    notes = []
+    wrong_category = category_kind is not None and category_kind != kind
+    wrong_year = bool(expected_year and candidate_year and expected_year != candidate_year)
+    if wrong_category:
+        notes.append("Categoria diversa")
+    if wrong_year:
+        notes.append("Anno diverso")
+    if similarity < 100:
+        notes.append("Titolo parziale o variante")
+    item["match"] = {
+        "score": max(0, round(similarity) - 15 * wrong_category - 10 * wrong_year),
+        "matched_alias": alias,
+        "matched_year": candidate_year,
+        "notes": notes,
+    }
+
+
 def _is_id_match(kind: str, score: int, year_match: bool, has_resolver: bool) -> bool:
     if not has_resolver:
         return False
@@ -166,6 +228,19 @@ def _is_id_match(kind: str, score: int, year_match: bool, has_resolver: bool) ->
     if score < threshold:
         return False
     return year_match or kind == "tv"
+
+
+def _legacy_match(title, params, aliases, expected_year, resolver_items):
+    if params.get("cache_only"):
+        return {}
+    match = _match_score(title, aliases, expected_year)
+    return {
+        "id_match": _is_id_match(params["kind"], match["score"], match["year_match"], bool(resolver_items)),
+        "score": match["score"],
+        "matched_title": resolver_items[0].get("title") if resolver_items else params.get("q"),
+        "matched_alias": match["matched_alias"],
+        "matched_year": match["matched_year"] or (str(expected_year) if expected_year else None),
+    }
 
 
 def _mircrew_category_match(row: dict[str, Any], categories: set[str]) -> bool:
@@ -193,11 +268,18 @@ def _mircrew_candidates(params: dict[str, Any], resolver_context: dict[str, Any]
     resolver_items = _resolver_items(resolver_context)
     terms = _search_terms(params, resolver_items)
     merged: dict[str, dict[str, Any]] = {}
-    for term in terms:
-        for row in mircrew_api.search(term, limit=250):
-            release_id = str(row.get("release_id") or "").strip()
-            if release_id and release_id not in merged:
-                merged[release_id] = dict(row)
+    if params.get("cache_only"):
+        snapshot = mircrew_api.get_cached_releases()
+        rows = _cached_title_candidates(
+            "mircrew", snapshot, snapshot, lambda row: row.get("title_hint") or row.get("clean_title"), terms
+        )
+        merged = {str(row["release_id"]): row for row in rows if row.get("release_id")}
+    else:
+        for term in terms:
+            for row in mircrew_api.search(term, limit=250):
+                release_id = str(row.get("release_id") or "").strip()
+                if release_id and release_id not in merged:
+                    merged[release_id] = dict(row)
     categories = _split_categories(params.get("categories"))
     rows = [row for row in merged.values() if _mircrew_category_match(row, categories)]
     return _build_mircrew_response(params, resolver_context, resolver_items, rows)
@@ -212,11 +294,9 @@ def _build_mircrew_response(
     ids = _resolved_ids_map(resolver_items)
     aliases = _search_terms(params, resolver_items)
     expected_year = _resolved_year(resolver_items, params)
-    has_resolver = bool(resolver_items)
+    normalized_aliases = [(alias, _cache_title(alias)) for alias in aliases] if params.get("cache_only") else []
     items: list[dict[str, Any]] = []
     for row in rows:
-        match = _match_score(str(row.get("clean_title") or row.get("title_hint") or ""), aliases, expected_year)
-        id_match = _is_id_match(params["kind"], match["score"], bool(match["year_match"]), has_resolver)
         items.append({
             "release_id": str(row.get("release_id") or ""),
             "release_url": row.get("release_url"),
@@ -235,18 +315,22 @@ def _build_mircrew_response(
             "peers": None,
             "detail_status": row.get("detail_status"),
             "detail_enriched": False,
-            "match": {
-                "id_match": id_match,
-                "score": match["score"],
-                "matched_title": resolver_items[0]["title"] if resolver_items else params.get("q"),
-                "matched_alias": match["matched_alias"],
-                "matched_year": match["matched_year"] or (str(expected_year) if expected_year else None),
-            },
+            "match": _legacy_match(str(row.get("clean_title") or row.get("title_hint") or ""), params, aliases, expected_year, resolver_items),
             "resolved_ids": ids,
             "_sort_created_at": row.get("release_posted_at_ms") or 0,
         })
+    if params.get("cache_only"):
+        for item, candidate in zip(items, rows):
+            category = str(candidate.get("category_label") or "").lower()
+            category_kind = None
+            if re.search(r"\b(film|movie|movies|cinema)\b", category):
+                category_kind = "movie"
+            elif re.search(r"\b(tv|serie|series)\b", category):
+                category_kind = "tv"
+            _cache_match(item, params["kind"], expected_year, category_kind, normalized_aliases)
     items.sort(key=lambda item: (-int(item["match"]["score"]), -(item.get("_sort_created_at") or 0), str(item.get("title_hint") or "")))
-    _enrich_mircrew_details(items)
+    if not params.get("cache_only"):
+        _enrich_mircrew_details(items)
     for item in items:
         item.pop("_sort_created_at", None)
     return items
@@ -289,11 +373,16 @@ def _enrich_mircrew_details(items: list[dict[str, Any]]) -> int:
 def _ddu_candidates(params: dict[str, Any], resolver_context: dict[str, Any], resolver_items: list[dict[str, Any]], db) -> list[dict[str, Any]]:
     terms = _search_terms(params, resolver_items)
     merged: dict[str, Any] = {}
-    for term in terms:
-        for item in ddunlimited_api.search_cache(term, max_results=250):
-            key = ddunlimited_api.normalize_detail_url(item.detail_url) or str(item.topic_id or "")
-            if key and key not in merged:
-                merged[key] = item
+    if params.get("cache_only"):
+        snapshot = ddunlimited_api.get_cached_releases()
+        matched = _cached_title_candidates("ddunlimited", snapshot, snapshot.values(), lambda item: item.title, terms)
+        merged = {item.detail_url: item for item in matched if item.detail_url}
+    else:
+        for term in terms:
+            for item in ddunlimited_api.search_cache(term, max_results=250):
+                key = ddunlimited_api.normalize_detail_url(item.detail_url) or str(item.topic_id or "")
+                if key and key not in merged:
+                    merged[key] = item
     categories = _split_categories(params.get("categories"))
     items = [item for item in merged.values() if _ddu_category_match(item, categories)]
     return _build_ddu_response(params, resolver_context, resolver_items, items, db)
@@ -309,12 +398,10 @@ def _build_ddu_response(
     ids = _resolved_ids_map(resolver_items)
     aliases = _search_terms(params, resolver_items)
     expected_year = _resolved_year(resolver_items, params)
-    has_resolver = bool(resolver_items)
+    normalized_aliases = [(alias, _cache_title(alias)) for alias in aliases] if params.get("cache_only") else []
     items: list[dict[str, Any]] = []
     for candidate in candidates:
         title = str(getattr(candidate, "title", "") or "")
-        match = _match_score(title, aliases, expected_year)
-        id_match = _is_id_match(params["kind"], match["score"], bool(match["year_match"]), has_resolver)
         items.append({
             "release_id": str(getattr(candidate, "topic_id", "") or ""),
             "release_url": getattr(candidate, "detail_url", None),
@@ -329,17 +416,21 @@ def _build_ddu_response(
             "ed2k_items": [],
             "detail_status": None,
             "detail_enriched": False,
-            "match": {
-                "id_match": id_match,
-                "score": match["score"],
-                "matched_title": resolver_items[0]["title"] if resolver_items else params.get("q"),
-                "matched_alias": match["matched_alias"],
-                "matched_year": match["matched_year"] or (str(expected_year) if expected_year else None),
-            },
+            "match": _legacy_match(title, params, aliases, expected_year, resolver_items),
             "resolved_ids": ids,
         })
+    if params.get("cache_only"):
+        for item, candidate in zip(items, candidates):
+            category = str(candidate.media_type or "").lower()
+            category_kind = None
+            if re.search(r"\b(film|movie|movies|cinema)\b", category):
+                category_kind = "movie"
+            elif re.search(r"\b(tv|serie|series)\b", category):
+                category_kind = "tv"
+            _cache_match(item, params["kind"], expected_year, category_kind, normalized_aliases)
     items.sort(key=lambda item: (-int(item["match"]["score"]), str(item.get("title_hint") or "")))
-    _enrich_ddu_details(items, db)
+    if not params.get("cache_only"):
+        _enrich_ddu_details(items, db)
     return items
 
 

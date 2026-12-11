@@ -37,6 +37,7 @@ def radarr_list():
             "tmdb_id": m.tmdb_id,
             "imdb_id": m.imdb_id,
             "path": m.path,
+            "root_folder": m.root_folder,
             "monitored": m.monitored,
             "has_file": m.has_file
         })

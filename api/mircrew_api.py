@@ -577,6 +577,11 @@ def get_release_by_id(release_id: str) -> dict[str, Any] | None:
     return None
 
 
+def get_cached_releases() -> list[dict[str, Any]]:
+    """Return the cache snapshot for read-only indexing."""
+    return _read_cache_rows()
+
+
 def search(query: str, limit: int = 250) -> list[dict[str, Any]]:
     text = _normalize_whitespace(query).lower()
     if not text:

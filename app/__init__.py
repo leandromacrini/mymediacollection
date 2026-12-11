@@ -3,7 +3,7 @@ import logging
 from flask import Flask
 
 from app.extensions import db
-from app.routes import animeworld, dashboard, ddunlimited, imports, media_resolver, mircrew, plex, radarr, settings, sonarr, telegram, wanted
+from app.routes import animeworld, arr_releases, dashboard, ddunlimited, imports, media_resolver, mircrew, plex, radarr, settings, sonarr, telegram, wanted
 
 
 def _configure_logging(app: Flask) -> None:
@@ -37,6 +37,7 @@ def create_app() -> Flask:
     _configure_logging(app)
 
     app.register_blueprint(dashboard.bp)
+    app.register_blueprint(arr_releases.bp)
     app.register_blueprint(radarr.bp)
     app.register_blueprint(sonarr.bp)
     app.register_blueprint(wanted.bp)

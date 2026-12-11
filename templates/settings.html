@@ -89,6 +89,8 @@
                 <option value="true" {% if setting_value|string == 'true' %}selected{% endif %}>True</option>
                 <option value="false" {% if setting_value|string == 'false' %}selected{% endif %}>False</option>
               </select>
+            {% elif setting.key == 'qbittorrent_password' %}
+              <input type="password" class="form-control form-control-sm" name="setting_{{ setting.key }}" autocomplete="new-password" placeholder="{{ 'Salvata. Compila per cambiarla.' if setting_value else '' }}">
             {% elif setting.value_type == 'password' %}
               <input type="password" class="form-control form-control-sm" name="setting_{{ setting.key }}" value="{{ setting_value }}">
             {% elif setting.value_type in ['int', 'integer'] %}

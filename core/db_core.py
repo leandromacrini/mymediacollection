@@ -411,6 +411,19 @@ class MediaDB:
             )
             return cur.rowcount
         
+    def ensure_service_settings(self, name, description, settings):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO services (name, description) VALUES (%s, %s) ON CONFLICT (name) DO NOTHING",
+                (name, description),
+            )
+            cur.executemany("""
+                INSERT INTO service_settings (service_id, key, label, value, value_type, required)
+                SELECT id, %s, %s, %s, %s, FALSE FROM services WHERE name = %s
+                ON CONFLICT (service_id, key) DO NOTHING
+            """, [(*setting, name) for setting in settings])
+            self.conn.commit()
+
     def get_services(self) -> 'list[Service]':
             """
             Load all services with their settings from the database

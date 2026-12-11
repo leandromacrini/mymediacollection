@@ -40,16 +40,16 @@ $(document).ready(function() {
                 render: function(data, type, row) {
                     if (type === 'display') {
                         var slug = row.slug ? row.slug : '';
-                        return '<a href="' + sonarrBase + '/series/' + slug + '" target="_blank">' + (data || '') + '</a>';
+                        return '<a href="' + sonarrBase + '/series/' + slug + '" target="_blank">' + $.fn.dataTable.render.text().display(data || '') + '</a>';
                     }
                     return data || '';
                 }
             },
             {
                 data: 'path',
-                render: function(data, type) {
+                render: function(data, type, row) {
                     if (type === 'display') {
-                        return formatRootPath(data);
+                        return $.fn.dataTable.render.text().display(row.root_folder || formatRootPath(data));
                     }
                     return data || '';
                 }
@@ -64,7 +64,10 @@ $(document).ready(function() {
                     }
                     return val ? 1 : 0;
                 }
-            }
+            },
+            { data: 'missing_episodes', defaultContent: '-' },
+            { data: 'missing_specials', defaultContent: '-' },
+            { data: null, orderable: false, defaultContent: '<button type="button" class="btn btn-sm btn-outline-secondary arr-release-result" disabled>Da cercare</button>' }
         ],
         initComplete: function() {}
     });

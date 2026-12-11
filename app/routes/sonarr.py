@@ -16,33 +16,40 @@ def sonarr_view():
     )
 
 
+def _missing_episodes(seasons):
+    counts = {"missing_episodes": 0, "missing_specials": 0}
+    for season in seasons:
+        stats = season.get("statistics") or {}
+        total = stats.get("totalEpisodeCount")
+        present = stats.get("episodeFileCount")
+        key = "missing_specials" if season.get("seasonNumber") == 0 else "missing_episodes"
+        if total is None or present is None:
+            counts[key] = None
+        elif counts[key] is not None:
+            # Sonarr counts episode rows with EpisodeFileId, including shared files.
+            counts[key] += max(0, total - present)
+    return counts
+
+
 @bp.route("/api/sonarr/list")
 def sonarr_list():
-    series = sonarr_api.sonarr_get_all_series(db)
-    monitored = 0
-    unmonitored = 0
-    items = []
-    for s in series:
-        if s.monitored:
-            monitored += 1
-        else:
-            unmonitored += 1
-        items.append({
-            "title": s.title,
-            "year": s.year,
-            "tvdb_id": s.tvdb_id,
-            "monitored": s.monitored,
-            "slug": s.slug,
-            "path": s.path
-        })
+    items = [{
+        "id": series.get("id"),
+        "title": sonarr_api._sonarr_pick_display_title(series),
+        "year": series.get("year"),
+        "tvdb_id": series.get("tvdbId"),
+        "imdb_id": series.get("imdbId"),
+        "monitored": series.get("monitored", True),
+        "slug": series.get("titleSlug"),
+        "path": series.get("path"),
+        "root_folder": series.get("rootFolderPath"),
+        **_missing_episodes(series.get("seasons") or []),
+    } for series in sonarr_api.sonarr_get_series_stats(db)]
+    monitored = sum(item["monitored"] for item in items)
     return jsonify({
         "ok": True,
         "items": items,
-        "counts": {
-            "total": len(items),
-            "monitored": monitored,
-            "unmonitored": unmonitored
-        }
+        "counts": {"total": len(items), "monitored": monitored, "unmonitored": len(items) - monitored},
     })
 
 
