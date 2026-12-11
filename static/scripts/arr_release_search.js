@@ -12,6 +12,9 @@ $(function () {
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[char]);
+    const sourceNames = {mircrew: 'MIRCrew', ddunlimited: 'DDUnlimited', animeworld: 'AnimeWorld'};
+    const titleCollator = new Intl.Collator('it', {sensitivity: 'base', numeric: true});
+    let releaseOrder = 'relevance';
     let searchRun;
     let downloading = false;
     let leaving = false;
@@ -176,7 +179,7 @@ $(function () {
     });
 
     function candidateLabel(item) {
-        const source = {mircrew: 'MIRCrew', ddunlimited: 'DDUnlimited', animeworld: 'AnimeWorld'}[item.source];
+        const source = sourceNames[item.source];
         return '<strong>' + source + '</strong> · ' + esc(item.title_hint || item.clean_title);
     }
     function originalLink(url) {
@@ -241,11 +244,13 @@ $(function () {
     function showCandidates(row, entry) {
         showingSummary = false;
         displayedEntry = entry;
-        candidateItems = entry.items;
+        candidateItems = [];
         downloadButton.prop('hidden', true);
         $(modalEl).find('.modal-title').text(row.year > 0 ? row.title + ' (' + row.year + ')' : row.title);
         const warnings = (entry.errors || []).map(error => '<div class="alert alert-warning">' + esc(error) + '</div>').join('');
-        const candidates = entry.items.map((item, index) => {
+        const compareTitles = (a, b) => titleCollator.compare(a.title_hint || a.clean_title, b.title_hint || b.clean_title);
+        function renderCandidate(item) {
+            const index = candidateItems.push(item) - 1;
             const match = item.match || {};
             const size = item.size_bytes ? (item.size_bytes / 1024 ** 3).toFixed(2) + ' GiB' : '';
             const details = [item.category_label, size, item.created_at, item.language?.toUpperCase(),
@@ -271,17 +276,34 @@ $(function () {
                 originalLink(item.release_url) +
                 (downloadable ? '<button type="button" class="btn btn-sm btn-outline-primary arr-release-download-one" data-index="' +
                 index + '">Scarica</button>' : '') + '</div></td></tr>';
+        }
+        const groups = Object.entries(sourceNames).map(([source, label]) => {
+            const items = entry.items.filter(item => item.source === source);
+            if (!items.length) return '';
+            items.sort((a, b) =>
+                (releaseOrder === 'relevance' ? (b.match?.score || 0) - (a.match?.score || 0) : 0) ||
+                compareTitles(a, b)
+            );
+            return '<tbody><tr class="table-secondary"><th scope="rowgroup" colspan="3">' +
+                label + ' (' + items.length + ')</th></tr>' + items.map(renderCandidate).join('') + '</tbody>';
         }).join('');
         body.off('change click').html(warnings +
-            '<p class="small text-muted">La cache mostra le corrispondenze del catalogo. File e disponibilità si verificano nella release o nel client.</p>' +
-            (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
+            (groups ? '<label class="d-inline-flex align-items-center gap-2 mb-2">Ordina per portale e' +
+                '<select class="form-select form-select-sm w-auto arr-release-order">' +
+                '<option value="relevance">Pertinenza</option><option value="title">Titolo A–Z</option></select></label>' +
+                '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
                 '<thead><tr><th scope="col" class="text-center arr-release-select"><span class="visually-hidden">Selezione</span></th>' +
-                '<th scope="col">Release</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead><tbody>' +
-                candidates + '</tbody></table></div>' : '<p>Nessuna release trovata.</p>') +
+                '<th scope="col">Release</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead>' +
+                groups + '</table></div>' : '<p>Nessuna release trovata.</p>') +
             '<p class="small text-muted mt-2 mb-0" role="status">' +
             esc(entry.animeworldPending ? 'Ricerca su AnimeWorld…' : entry.animeworldMessage) + '</p>')
+            .on('change', '.arr-release-order', function () {
+                releaseOrder = this.value;
+                showCandidates(row, entry);
+                body.find('.arr-release-order').trigger('focus');
+            })
             .on('change', '.arr-release-choice', function () {
-                const item = entry.items[Number(this.dataset.index)];
+                const item = candidateItems[Number(this.dataset.index)];
                 const key = releaseKey(item);
                 const season = this.closest('tr').querySelector('.arr-release-season');
                 if (this.checked && season && !season.reportValidity()) {
@@ -293,7 +315,7 @@ $(function () {
                 updateSelected();
             })
             .on('change', '.arr-release-season', function () {
-                const item = entry.items[Number(this.dataset.index)];
+                const item = candidateItems[Number(this.dataset.index)];
                 item.season = Number.isNaN(this.valueAsNumber) ? null : this.valueAsNumber;
                 const chosen = selected.get(releaseKey(item));
                 if (chosen) chosen.item.season = item.season;
@@ -301,8 +323,9 @@ $(function () {
             .on('click', '.arr-release-download-one', function () {
                 const season = this.closest('tr').querySelector('.arr-release-season');
                 if (season && !season.reportValidity()) return;
-                downloadReleases([entry.items[Number(this.dataset.index)]]);
+                downloadReleases([candidateItems[Number(this.dataset.index)]]);
             });
+        body.find('.arr-release-order').val(releaseOrder);
         refreshCandidateActions();
         modal.show();
     }

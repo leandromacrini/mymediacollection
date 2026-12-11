@@ -19,7 +19,7 @@ $(document).ready(function() {
     var sonarrTable = $('#sonarr_table').DataTable({
         paging: true,
         ordering: true,
-        order: [[1, "desc"]],
+        order: [[0, "asc"]],
         pageLength: 25,
         autoWidth: false,
         deferRender: true,
