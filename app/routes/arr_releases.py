@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, jsonify, request
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from api import arr_download_api as clients
-from api import animeworld_api, animeworld_download_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser, remote_browser
+from api import animeworld_api, animeworld_download_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser, remote_browser, sonarr_api
 from app.extensions import db
 
 bp = Blueprint("arr_releases", __name__)
@@ -86,17 +86,30 @@ def _animeworld_candidates(terms, expected_year):
     return sorted(items.values(), key=lambda item: -item["match"]["score"])
 
 
-def _animeworld_release_items(items, kind):
+def _animeworld_season(title, aliases, seasons):
+    title = re.sub(r"\s*\(ITA\)\s*$", "", title, flags=re.I)
+    marker = re.search(
+        r"\b(?:season|stagione|s)\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th) season\b",
+        title, re.I,
+    )
+    if marker:
+        return int(marker[1] or marker[2])
+    normalized = extended_search_api._cache_title(title)
+    base, _, suffix = normalized.rpartition(" ")
+    if suffix.isascii() and suffix.isdigit() and int(suffix) in seasons:
+        known_titles = {extended_search_api._cache_title(alias) for alias in aliases}
+        if normalized not in known_titles and base in known_titles:
+            return int(suffix)
+    return 1
+
+
+def _animeworld_release_items(items, kind, aliases=(), seasons=()):
     for item in items:
         downloadable = kind == "tv" or item["episodes"] == 1
         item["release_id"] = _animeworld_signer.dumps([item["release_url"], kind, downloadable])
         item["downloadable"] = downloadable
         if kind == "tv":
-            marker = re.search(
-                r"\b(?:season|stagione|s)\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th) season\b",
-                item["title_hint"], re.I,
-            )
-            item["season"] = int(marker[1] or marker[2]) if marker else 1
+            item["season"] = _animeworld_season(item["title_hint"], aliases, seasons)
     return items
 
 
@@ -129,12 +142,20 @@ def animeworld_search(kind):
         resolved = extended_search_api._resolver_items(context)
         terms = extended_search_api._search_terms(params, resolved)
         items = _animeworld_candidates(terms, extended_search_api._resolved_year(resolved, params))
+        seasons = set()
+        if kind == "tv" and params["tvdbid"] and items:
+            try:
+                series = next((row for row in sonarr_api.sonarr_get_series_stats(db)
+                               if str(row.get("tvdbId")) == params["tvdbid"]), {})
+                seasons = {season.get("seasonNumber") for season in series.get("seasons") or []}
+            except requests.RequestException:
+                pass
     except Exception as exc:
         current_app.logger.warning("Ricerca AnimeWorld fallita (%s)", type(exc).__name__)
         return jsonify(error="AnimeWorld non ha risposto correttamente. Riprova tra poco."), 502
     finally:
         _animeworld_lock.release()
-    return jsonify(items=_animeworld_release_items(items, kind))
+    return jsonify(items=_animeworld_release_items(items, kind, terms, seasons))
 
 
 @bp.get("/api/arr/releases/animeworld-metadata")

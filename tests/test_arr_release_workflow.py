@@ -123,6 +123,15 @@ class ArrReleaseTest(unittest.TestCase):
             self.assertEqual(browser.post(url, json={"release_id": "42"}).status_code, 200)
             metadata.assert_called_with(row, allow_thanks=True)
 
+    def test_animeworld_numeric_suffix_needs_catalog_title_and_season(self):
+        suggest = arr_releases._animeworld_season
+        aliases = ["A Day Before Us", "Yeon-ae Halujeon"]
+        seasons = {0, 1, 2, 3}
+        self.assertEqual(suggest("A Day Before Us 2 (ITA)", aliases, seasons), 2)
+        self.assertEqual(suggest("A Day Before Us 2 (ITA)", aliases, {1}), 1)
+        self.assertEqual(suggest("A Day Before Us 2", [*aliases, "A Day Before Us 2"], seasons), 1)
+        self.assertEqual(suggest("2 Stupid Dogs", ["2 Stupid Dogs"], seasons), 1)
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()
