@@ -302,5 +302,63 @@ def plex_job_status(job_id: str, comparison: bool = False) -> dict:
     return {k: data.get(k) for k in ("status", "stage", "processed", "total")}
 
 
+@mcp.tool(annotations=READ)
+def arr_queue(service: str, page: Page = 1, limit: Limit = 50) -> dict:
+    """Read Radarr or Sonarr queue and transfer progress."""
+    return _get(f"/api/{_arr_service(service)}/queue", page=page, limit=limit)
+
+
+@mcp.tool(annotations=READ)
+def qbittorrent_queue(page: Page = 1, limit: Limit = 50) -> dict:
+    """Read qBittorrent transfers without tracker URLs or local paths."""
+    items = _get("/api/arr/clients/qbittorrent/queue")["items"]
+    return _inventory_page(items, page, limit)
+
+
+@mcp.tool(annotations=READ)
+def amule_status() -> dict:
+    """Check connectivity to the configured aMule client."""
+    return _get("/api/arr/clients/amule/status")
+
+
+@mcp.tool(annotations=READ)
+def cache_activity(source: str) -> dict:
+    """Read cache refresh progress for MIRCrew or DDUnlimited."""
+    if source not in ("mircrew", "ddunlimited"):
+        raise ToolError("Unsupported cache source")
+    data = _get(f"/api/{source}/cache/progress")
+    fields = ("running", "total_sources", "processed_sources", "items_count",
+              "started_at", "updated_at", "cancelled", "pages_scanned", "pages_read")
+    result = {k: data[k] for k in fields if k in data}
+    result["has_error"] = bool(data.get("error"))
+    return result
+
+
+@mcp.tool(annotations=READ)
+def browser_session_status(source: str) -> dict:
+    """Check the existing browser session without exposing internal URLs."""
+    if source not in ("mircrew", "ddunlimited"):
+        raise ToolError("Unsupported browser source")
+    data = _get(f"/api/{source}/browser/status")
+    return {k: data[k] for k in ("ok", "state", "label") if k in data}
+
+
+@mcp.tool(annotations=ADD)
+def submit_authorized_transfer(link: str, authorized: bool = False,
+                               confirm: bool = False) -> dict:
+    """Submit a user-supplied magnet or ED2K file link for content the user
+    has permission to download. Do not select or obtain a release on behalf
+    of the user. Requires explicit authorization and confirmation.
+    """
+    _confirmed(confirm)
+    if not authorized:
+        raise ToolError("User must confirm permission to download this content")
+    data = _mutate("/api/arr/clients/authorized-transfer",
+                   dict(link=link, authorized=True))
+    if data.get("status") not in ("added", "present"):
+        raise ToolError(data.get("message") or "Transfer not confirmed; inspect client before retrying")
+    return data
+
+
 if __name__ == "__main__":
     mcp.run(transport="http", host="0.0.0.0", port=5001, stateless_http=True)

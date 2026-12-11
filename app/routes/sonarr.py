@@ -1,3 +1,5 @@
+import requests
+
 from flask import Blueprint, jsonify, render_template, request
 
 from api import sonarr_api
@@ -207,3 +209,32 @@ def sonarr_episode_monitor_json(series_id):
     if not sonarr_api.sonarr_set_episode_monitor(list(dict.fromkeys(ids)), data["monitored"], db):
         return jsonify(error="sonarr_update_failed"), 502
     return jsonify(ok=True, episode_ids=list(dict.fromkeys(ids)), monitored=data["monitored"])
+
+
+@bp.get("/api/sonarr/queue")
+def sonarr_queue_json():
+    page = request.args.get("page", 1, type=int)
+    limit = request.args.get("limit", 50, type=int)
+    if not 1 <= page or not 1 <= limit <= 200:
+        return jsonify(error="invalid_pagination"), 400
+    cfg = sonarr_api.sonarr_get_client(db)
+    try:
+        response = requests.get(cfg["url"].rstrip("/") + "/api/v3/queue",
+                                headers=cfg["headers"],
+                                params={"page": page, "pageSize": limit,
+                                        "includeUnknownSeriesItems": "true"},
+                                timeout=(5, 30), allow_redirects=False)
+        if response.status_code != 200:
+            return jsonify(error="sonarr queue unavailable"), 502
+        data = response.json()
+        fields = ("id", "title", "status", "trackedDownloadStatus",
+                  "trackedDownloadState", "size", "sizeleft",
+                  "timeleft", "estimatedCompletionTime", "protocol",
+                  "movieId", "seriesId", "episodeId", "downloadId")
+        items = [{k: row[k] for k in fields if k in row}
+                 for row in data.get("records", [])]
+        total = data.get("totalRecords", 0)
+        return jsonify(items=items, total=total, page=page, limit=limit,
+                       has_more=page * limit < total)
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return jsonify(error="sonarr queue unavailable"), 502

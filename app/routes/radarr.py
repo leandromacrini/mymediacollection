@@ -1,3 +1,5 @@
+import requests
+
 from flask import Blueprint, jsonify, render_template, request
 
 from api import radarr_api
@@ -164,3 +166,32 @@ def radarr_monitor_json(tmdb_id):
     if not radarr_api.radarr_update_movie(movie, db, move_files=False):
         return jsonify(error="radarr_update_failed"), 502
     return jsonify(ok=True, tmdb_id=tmdb_id, monitored=data["monitored"])
+
+
+@bp.get("/api/radarr/queue")
+def radarr_queue_json():
+    page = request.args.get("page", 1, type=int)
+    limit = request.args.get("limit", 50, type=int)
+    if not 1 <= page or not 1 <= limit <= 200:
+        return jsonify(error="invalid_pagination"), 400
+    cfg = radarr_api.radarr_get_client(db)
+    try:
+        response = requests.get(cfg["url"].rstrip("/") + "/api/v3/queue",
+                                headers=cfg["headers"],
+                                params={"page": page, "pageSize": limit,
+                                        "includeUnknownMovieItems": "true"},
+                                timeout=(5, 30), allow_redirects=False)
+        if response.status_code != 200:
+            return jsonify(error="radarr queue unavailable"), 502
+        data = response.json()
+        fields = ("id", "title", "status", "trackedDownloadStatus",
+                  "trackedDownloadState", "size", "sizeleft",
+                  "timeleft", "estimatedCompletionTime", "protocol",
+                  "movieId", "seriesId", "episodeId", "downloadId")
+        items = [{k: row[k] for k in fields if k in row}
+                 for row in data.get("records", [])]
+        total = data.get("totalRecords", 0)
+        return jsonify(items=items, total=total, page=page, limit=limit,
+                       has_more=page * limit < total)
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return jsonify(error="radarr queue unavailable"), 502

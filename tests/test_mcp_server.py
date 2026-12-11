@@ -76,5 +76,12 @@ class CatalogTests(unittest.TestCase):
         send.assert_called_once_with("POST", "http://127.0.0.1:5000/api/example", json={"monitored": True}, timeout=(5, 170))
 
 
+    @patch("mcp_server.requests.get")
+    def test_arr_service_validation(self, get):
+        with self.assertRaises(ToolError):
+            mcp_server._arr_service("../settings")
+        get.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

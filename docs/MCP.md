@@ -9,7 +9,7 @@ have network access. The gateway must enforce external authentication.
 The MCP server calls fixed local HTTP routes on port 5000 so process-local
 release IDs and locks remain owned by the existing Gunicorn worker.
 
-Twenty-four tools are exposed, including catalog management. No release download tool is exposed. Write tools require explicit confirmation; this is a caller acknowledgement, not an independent authorization mechanism. Gateway authentication and permissions remain mandatory.
+Thirty tools are exposed, including catalog management, queue inspection and explicit authorized transfer submission. Forum release download routes are not exposed through MCP. Write tools require explicit confirmation; this is a caller acknowledgement, not an independent authorization mechanism. Gateway authentication and permissions remain mandatory.
 Catalog tools paginate and default to missing items; unknown Sonarr counts
 and specials are excluded from missing-only results. Pagination is not a
 snapshot, so changing catalog order can affect subsequent pages.
@@ -39,3 +39,9 @@ Catalog list_movies and list_series accept compact=true to omit internal paths,
 root folders, slugs and null fields. Plex API requests use an authentication
 header and bounded timeouts. Plex image URLs remain available to the existing
 web UI but are never included in MCP responses.
+
+Queue tools: arr_queue, qbittorrent_queue, amule_status, cache_activity and
+browser_session_status. submit_authorized_transfer accepts a single explicitly
+user-supplied authorized magnet or ED2K link, with duplicate detection and no
+automatic retry. It does not retrieve a release from a forum. Confirmation flags
+are caller assertions, not proof of rights or independent authentication.

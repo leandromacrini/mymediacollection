@@ -282,3 +282,56 @@ def download():
     finally:
         _download_lock.release()
     return jsonify(files=files)
+
+
+@bp.get("/api/arr/clients/qbittorrent/queue")
+def qbittorrent_queue_json():
+    try:
+        with requests.Session() as session:
+            client = clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session)
+            records = client.call("GET", "torrents/info").json()
+        fields = ("hash", "name", "state", "progress", "size", "total_size",
+                  "downloaded", "dlspeed", "upspeed", "eta", "category")
+        return jsonify(items=[{k: row[k] for k in fields if k in row} for row in records])
+    except Exception:
+        return jsonify(error="qBittorrent queue unavailable"), 502
+
+
+@bp.get("/api/arr/clients/amule/status")
+def amule_status_json():
+    try:
+        client = clients.AMule()
+        client.command("show dl")
+        return jsonify(ok=True, connected=True)
+    except Exception:
+        return jsonify(error="aMule unavailable"), 502
+
+
+@bp.post("/api/arr/clients/authorized-transfer")
+def authorized_transfer_json():
+    """Submit one explicitly supplied, authorized magnet or ED2K file link."""
+    payload = request.get_json(silent=True) or {}
+    link = payload.get("link")
+    if payload.get("authorized") is not True or not isinstance(link, str):
+        return jsonify(error="authorization and link required"), 400
+    if len(link) > 8192 or any(ord(c) < 32 for c in link):
+        return jsonify(error="invalid link"), 400
+    try:
+        magnet = clients.magnet_hash(link)
+        ed2k = clients.ed2k_hash(link)
+    except ValueError:
+        return jsonify(error="invalid link"), 400
+    if not magnet and not ed2k:
+        return jsonify(error="unsupported transfer link"), 400
+    if not _download_lock.acquire(blocking=False):
+        return jsonify(error="transfer already in progress"), 409
+    try:
+        with requests.Session() as session:
+            client = (clients.QBittorrent(db.get_service_config(clients.QB_SERVICE), session)
+                      if magnet else clients.AMule())
+            result = clients.add_verified(client, "Authorized transfer", link, magnet or ed2k)
+        return jsonify(result)
+    except Exception:
+        return jsonify(error="transfer failed; inspect client before retrying"), 502
+    finally:
+        _download_lock.release()
