@@ -429,7 +429,7 @@ def parse_forum_page(html: str, source: DDUListSource, base_url: str) -> list[DD
         info_node = row.select_one("td[colspan='2']")
         info = info_node.get_text(" ", strip=True) if info_node else None
         items[topic] = DDUItem(
-            title=title, detail_url=urljoin(base_url + "/", "viewtopic.php?") + urlencode({"f": forum[0], "t": topic}),
+            title=title, detail_url=urljoin(base_url + "/", "viewtopic.php") + "?" + urlencode({"f": forum[0], "t": topic}),
             topic_id=topic, info=info, quality=source.quality or _parse_quality(info),
             language=source.language or _parse_language(info), media_type=source.media_type,
             category=source.category, year=_parse_year(title), source_name=source.name)

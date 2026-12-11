@@ -17,6 +17,13 @@ EMPTY = '''<h2 class="forum-title"><a href="./viewforum.php?f=1584">Anime Movie 
 <div class="pagination">0 argomenti</div>'''
 
 class SourcesTest(unittest.TestCase):
+    def test_forum_detail_url_retains_query_separator(self):
+        items = d.parse_forum_page(page([3910624]), SOURCE, BASE)
+        self.assertEqual(len(items), 1)
+        parsed = urlparse(items[0].detail_url)
+        self.assertEqual(parsed.path, '/viewtopic.php')
+        self.assertEqual(parse_qs(parsed.query), {'f': ['1584'], 't': ['3910624']})
+
     def test_empty_letter(self):
         source = d.DDUListSource('Anime Movie International — Lettera X', SOURCE.url, 'movie')
         progress = Mock()
