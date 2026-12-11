@@ -62,5 +62,19 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(result["items"], [{"title": "Example", "has_file": False}])
 
 
+    @patch("mcp_server.requests.request")
+    def test_write_confirmation(self, send):
+        with self.assertRaises(ToolError):
+            mcp_server._confirmed(False)
+        send.assert_not_called()
+
+    @patch("mcp_server.requests.request")
+    def test_mutate(self, send):
+        send.return_value.ok = True
+        send.return_value.json.return_value = {"ok": True}
+        self.assertEqual(mcp_server._mutate("/api/example", {"monitored": True}), {"ok": True})
+        send.assert_called_once_with("POST", "http://127.0.0.1:5000/api/example", json={"monitored": True}, timeout=(5, 170))
+
+
 if __name__ == "__main__":
     unittest.main()

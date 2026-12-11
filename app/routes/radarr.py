@@ -150,3 +150,17 @@ def radarr_sync_import():
         "skipped": skipped,
         "errors": errors
     })
+
+
+@bp.post("/api/radarr/movie/<int:tmdb_id>/monitor")
+def radarr_monitor_json(tmdb_id):
+    data = request.get_json(silent=True) or {}
+    if type(data.get("monitored")) is not bool:
+        return jsonify(error="invalid_monitored"), 400
+    movie = radarr_api.radarr_get_by_tmdb_raw(tmdb_id, db)
+    if not movie:
+        return jsonify(error="movie_not_found"), 404
+    movie["monitored"] = data["monitored"]
+    if not radarr_api.radarr_update_movie(movie, db, move_files=False):
+        return jsonify(error="radarr_update_failed"), 502
+    return jsonify(ok=True, tmdb_id=tmdb_id, monitored=data["monitored"])

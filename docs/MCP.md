@@ -6,10 +6,10 @@ Docker; do not publish this port. ContextForge can use
 http://my-media-collection:5001/mcp on the shared Docker network.
 No internal authentication is configured; only trusted containers should
 have network access. The gateway must enforce external authentication.
-The MCP server calls fixed local GET routes on port 5000 so process-local
+The MCP server calls fixed local HTTP routes on port 5000 so process-local
 release IDs and locks remain owned by the existing Gunicorn worker.
 
-Fourteen tools are exposed. No download or configuration mutation tool is exposed.
+Twenty-four tools are exposed, including catalog management. No release download tool is exposed. Write tools require explicit confirmation; this is a caller acknowledgement, not an independent authorization mechanism. Gateway authentication and permissions remain mandatory.
 Catalog tools paginate and default to missing items; unknown Sonarr counts
 and specials are excluded from missing-only results. Pagination is not a
 snapshot, so changing catalog order can affect subsequent pages.

@@ -175,3 +175,35 @@ def sonarr_series_episodes(series_id):
     items.sort(key=lambda e: (e["season"] or 0, e["episode"] or 0, e["id"] or 0))
     return jsonify(items=items, series_id=series_id,
                    title=sonarr_api._sonarr_pick_display_title(series))
+
+
+@bp.post("/api/sonarr/series/<int:series_id>/monitor")
+def sonarr_monitor_json(series_id):
+    data = request.get_json(silent=True) or {}
+    if type(data.get("monitored")) is not bool:
+        return jsonify(error="invalid_monitored"), 400
+    series = sonarr_api.sonarr_get_by_id(series_id, db)
+    if not series:
+        return jsonify(error="series_not_found"), 404
+    series["monitored"] = data["monitored"]
+    if not sonarr_api.sonarr_update_series(series, db, move_files=False):
+        return jsonify(error="sonarr_update_failed"), 502
+    return jsonify(ok=True, series_id=series_id, monitored=data["monitored"])
+
+
+@bp.post("/api/sonarr/series/<int:series_id>/episodes/monitor")
+def sonarr_episode_monitor_json(series_id):
+    data = request.get_json(silent=True) or {}
+    ids = data.get("episode_ids")
+    if (type(data.get("monitored")) is not bool or not isinstance(ids, list)
+            or not 1 <= len(ids) <= 200 or any(type(i) is not int or i <= 0 for i in ids)):
+        return jsonify(error="invalid_episode_ids_or_monitored"), 400
+    try:
+        episodes = sonarr_api.sonarr_get_episodes(series_id, db, strict=True)
+    except Exception:
+        return jsonify(error="sonarr_inventory_unavailable"), 502
+    if not set(ids).issubset({e.get("id") for e in episodes}):
+        return jsonify(error="episode_not_in_series"), 400
+    if not sonarr_api.sonarr_set_episode_monitor(list(dict.fromkeys(ids)), data["monitored"], db):
+        return jsonify(error="sonarr_update_failed"), 502
+    return jsonify(ok=True, episode_ids=list(dict.fromkeys(ids)), monitored=data["monitored"])

@@ -1311,3 +1311,28 @@ def wanted_items_json():
         "source": item.source,
         "external_ids": item.external_ids,
     } for item in sorted(items, key=lambda item: item.id or 0)])
+
+
+@bp.post("/api/wanted/items")
+def wanted_create_json():
+    data = request.get_json(silent=True) or {}
+    title = data.get("title")
+    kind = data.get("media_type")
+    year = data.get("year")
+    if not isinstance(title, str) or not title.strip() or kind not in ("movie", "series"):
+        return jsonify(error="invalid_item"), 400
+    if year is not None and (type(year) is not int or not 1800 <= year <= 2200):
+        return jsonify(error="invalid_year"), 400
+    item = Media(id=None, title=title.strip(), year=year, media_type=kind,
+                 category=None, source="manual")
+    media_id, inserted = db.add_media(item)
+    return jsonify(ok=True, id=media_id, inserted=inserted)
+
+
+@bp.delete("/api/wanted/items/<int:media_item_id>")
+def wanted_remove_json(media_item_id):
+    if not db.get_media_item(media_item_id):
+        return jsonify(error="not_found"), 404
+    if not db.delete_media_item(media_item_id):
+        return jsonify(error="delete_failed"), 500
+    return jsonify(ok=True, id=media_item_id)

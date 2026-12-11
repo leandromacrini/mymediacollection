@@ -177,5 +177,130 @@ def catalog_overview() -> dict:
     return {k: data.get(k) for k in ("counts", "radarr_info", "sonarr_info", "wanted_sources")}
 
 
+WRITE = {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}
+ADD = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
+
+
+def _mutate(path, payload=None, method="POST"):
+    try:
+        response = requests.request(method, BASE + path, json=payload, timeout=(5, 170))
+    except requests.RequestException:
+        raise ToolError("MMC write request failed; verify state before retrying") from None
+    try:
+        data = response.json()
+    except ValueError:
+        raise ToolError(f"MMC HTTP {response.status_code}: invalid response") from None
+    if not response.ok or data.get("ok") is False:
+        raise ToolError(f"MMC HTTP {response.status_code}: {data.get('error', 'Request failed')}")
+    return data
+
+
+def _confirmed(confirm):
+    if not confirm:
+        raise ToolError("Explicit user confirmation required before this operation")
+
+
+def _arr_service(service):
+    if service not in ("radarr", "sonarr"):
+        raise ToolError("service must be radarr or sonarr")
+    return service
+
+
+@mcp.tool(annotations=READ)
+def arr_options(service: str) -> dict:
+    """List configured root folders and quality profiles."""
+    return _get(f"/api/{_arr_service(service)}/options")
+
+
+@mcp.tool(annotations=READ)
+def lookup_wanted(media_item_id: PositiveId, source: str, query: str = "") -> dict:
+    """Find external catalog identifiers for a Wanted item."""
+    if source not in ("tmdb", "tvdb", "anilist"):
+        raise ToolError("Unsupported catalog source")
+    return _get(f"/api/wanted/{media_item_id}/lookup/{source}", q=query)
+
+
+@mcp.tool(annotations=ADD)
+def create_wanted(title: str, media_type: str, year: int | None = None,
+                  confirm: bool = False) -> dict:
+    """Create a Wanted catalog record; no files are acquired."""
+    _confirmed(confirm)
+    return _mutate("/api/wanted/items", dict(title=title, media_type=media_type, year=year))
+
+
+@mcp.tool(annotations=WRITE)
+def remove_wanted(media_item_id: PositiveId, confirm: bool = False) -> dict:
+    """Remove a Wanted record from MMC, not media files."""
+    _confirmed(confirm)
+    return _mutate(f"/api/wanted/items/{media_item_id}", method="DELETE")
+
+
+@mcp.tool(annotations=WRITE)
+def set_wanted_external_id(media_item_id: PositiveId, source: str,
+                           external_id: str, confirm: bool = False) -> dict:
+    """Associate a verified external catalog identifier with a Wanted record."""
+    _confirmed(confirm)
+    if source not in ("tmdb", "tvdb", "anilist", "imdb"):
+        raise ToolError("Unsupported external ID source")
+    digits = external_id[2:] if source == "imdb" and external_id.startswith("tt") else external_id
+    if not digits.isascii() or not digits.isdigit() or int(digits) <= 0 or (source == "imdb" and not external_id.startswith("tt")):
+        raise ToolError("Invalid external ID")
+    return _mutate(f"/api/wanted/{media_item_id}/external",
+                   dict(source=source, external_id=external_id))
+
+
+@mcp.tool(annotations=WRITE)
+def configure_wanted_arr(media_item_id: PositiveId, service: str, root_folder: str,
+                         profile_id: PositiveId, update_existing: bool = False,
+                         monitor_specials: bool = False, confirm: bool = False) -> dict:
+    """Add a Wanted record to Radarr/Sonarr or update its configuration.
+    Updating may move existing files. Automatic release search is disabled.
+    """
+    _confirmed(confirm)
+    service = _arr_service(service)
+    options = _get(f"/api/{service}/options")
+    roots = options.get("root_folders") or []
+    profiles = options.get("profiles") or []
+    if root_folder not in [r.get("path") if isinstance(r, dict) else r for r in roots]:
+        raise ToolError("Select an existing root folder from arr_options")
+    if profile_id not in [p.get("id") for p in profiles if isinstance(p, dict)]:
+        raise ToolError("Select an existing quality profile from arr_options")
+    action = "update" if update_existing else "add"
+    return _mutate(f"/api/wanted/{media_item_id}/{service}/{action}",
+                   dict(root_folder=root_folder, profile_id=profile_id,
+                        enable_search=False, monitor_specials=monitor_specials))
+
+
+@mcp.tool(annotations=WRITE)
+def set_movie_monitor(tmdb_id: PositiveId, monitored: bool, confirm: bool = False) -> dict:
+    """Set Radarr movie monitoring using its TMDB identifier."""
+    _confirmed(confirm)
+    return _mutate(f"/api/radarr/movie/{tmdb_id}/monitor", dict(monitored=monitored))
+
+
+@mcp.tool(annotations=WRITE)
+def set_series_monitor(series_id: PositiveId, monitored: bool, confirm: bool = False) -> dict:
+    """Set Sonarr series monitoring using its internal ID."""
+    _confirmed(confirm)
+    return _mutate(f"/api/sonarr/series/{series_id}/monitor", dict(monitored=monitored))
+
+
+@mcp.tool(annotations=WRITE)
+def set_episode_monitor(series_id: PositiveId, episode_ids: list[PositiveId],
+                        monitored: bool, confirm: bool = False) -> dict:
+    """Set monitoring of selected episodes belonging to the specified series."""
+    _confirmed(confirm)
+    return _mutate(f"/api/sonarr/series/{series_id}/episodes/monitor",
+                   dict(episode_ids=episode_ids, monitored=monitored))
+
+
+@mcp.tool(annotations=READ)
+def plex_job_status(job_id: str, comparison: bool = False) -> dict:
+    """Check the progress of a previously started Plex import or comparison."""
+    path = "/compare/plex/status" if comparison else "/import/plex/status"
+    data = _get(path, job_id=job_id)
+    return {k: data.get(k) for k in ("status", "stage", "processed", "total")}
+
+
 if __name__ == "__main__":
     mcp.run(transport="http", host="0.0.0.0", port=5001, stateless_http=True)
