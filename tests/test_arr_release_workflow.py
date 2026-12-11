@@ -48,6 +48,12 @@ class ArrReleaseTest(unittest.TestCase):
         ed_hash = "0123456789ABCDEF" * 2
         self.assertEqual(clients.ed2k_hash(f"ed2k://|file|Speciale.mkv|42|{ed_hash}|/"), ed_hash.lower())
 
+    def test_ed2k_hash_with_aich_metadata(self):
+        ed_hash = "0123456789ABCDEF" * 2
+        aich_hash = "ABCD2345" * 4
+        link = f"ed2k://|file|Film.iso|42|{ed_hash}|h={aich_hash}|/"
+        self.assertEqual(clients.ed2k_hash(link), ed_hash.lower())
+
     def test_existing_hash_does_not_send(self):
         client = Mock()
         client.contains.return_value = True

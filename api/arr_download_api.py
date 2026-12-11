@@ -35,7 +35,7 @@ def magnet_hash(link):
 
 
 def ed2k_hash(link):
-    match = re.fullmatch(r"ed2k://\|file\|[^|\r\n]+\|\d+\|([a-f0-9]{32})\|/(?:\|[^\r\n]*)?", link, re.I)
+    match = re.fullmatch(r"ed2k://\|file\|[^|\r\n]+\|\d+\|([a-f0-9]{32})\|(?:h=[a-z2-7]{32}\|)?/(?:\|[^\r\n]*)?", link, re.I)
     return match[1].lower() if match else None
 
 
