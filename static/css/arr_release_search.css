@@ -1,0 +1,32 @@
+.arr-release-table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.arr-release-table th.arr-release-select {
+    width: 2rem;
+}
+
+.arr-release-table th.arr-release-actions {
+    width: 11rem;
+}
+
+.arr-release-table td {
+    overflow-wrap: anywhere;
+}
+
+.arr-release-table td.arr-release-actions,
+.arr-release-table td:last-child {
+    white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+    .arr-release-table th.arr-release-actions {
+        width: 7rem;
+    }
+
+    .arr-release-table .arr-release-actions .d-inline-flex {
+        flex-direction: column;
+        align-items: flex-end;
+    }
+}

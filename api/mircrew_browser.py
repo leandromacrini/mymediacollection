@@ -25,6 +25,13 @@ def fetch_html(url: str, wait_until: str = "domcontentloaded") -> str:
         raise MircrewBrowserAuthRequired(str(exc)) from exc
 
 
+def fetch_release_html(url: str) -> str:
+    try:
+        return remote_browser.fetch_session_html(url, service_name="MIRCrew")
+    except remote_browser.RemoteBrowserAuthRequired as exc:
+        raise MircrewBrowserAuthRequired(str(exc)) from exc
+
+
 def get_browser_status(check_session: bool = True) -> dict[str, object]:
     return remote_browser.get_browser_status(base_url=_base_url(), check_session=check_session)
 

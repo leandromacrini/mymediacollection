@@ -221,8 +221,8 @@ $(function () {
                 details.filter(Boolean).map(esc).join(' · ') + '</small></td>' +
                 '<td class="text-end text-nowrap">' + originalLink(item.url) + '</td></tr>';
         }).join('');
-        container.html('<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
-            '<thead><tr><th scope="col">AnimeWorld</th><th scope="col" class="text-end">Azioni</th></tr></thead>' +
+        container.html('<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
+            '<thead><tr><th scope="col">AnimeWorld</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead>' +
             '<tbody>' + rows + '</tbody></table></div>');
     }
 
@@ -257,16 +257,16 @@ $(function () {
                 '<td>' + candidateLabel(item) +
                 '<small class="d-block text-muted">' + details.filter(Boolean).map(esc).join(' · ') + '</small>' +
                 '<div class="arr-release-outcome small" role="status"></div></td>' +
-                '<td class="text-end"><div class="d-flex flex-wrap justify-content-end gap-1">' +
+                '<td class="text-end arr-release-actions"><div class="d-inline-flex gap-1">' +
                 originalLink(item.release_url) +
                 '<button type="button" class="btn btn-sm btn-outline-primary arr-release-download-one" data-index="' +
                 index + '">Scarica</button></div></td></tr>';
         }).join('');
         body.off('change click').html(warnings +
             '<p class="small text-muted">La cache mostra le corrispondenze del catalogo. File e disponibilità si verificano nella release o nel client.</p>' +
-            (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
-                '<thead><tr><th scope="col" class="text-center"><span class="visually-hidden">Selezione</span></th>' +
-                '<th scope="col">Release</th><th scope="col" class="text-end">Azioni</th></tr></thead><tbody>' +
+            (candidates ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
+                '<thead><tr><th scope="col" class="text-center arr-release-select"><span class="visually-hidden">Selezione</span></th>' +
+                '<th scope="col">Release</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead><tbody>' +
                 candidates + '</tbody></table></div>' : '<p>Nessuna release trovata nella cache.</p>') +
             '<div class="mt-3"><button type="button" class="btn btn-sm btn-outline-primary arr-release-animeworld">Cerca su AnimeWorld</button>' +
             '<div class="arr-animeworld-results mt-2" aria-live="polite"></div></div>')
@@ -306,13 +306,13 @@ $(function () {
         const entries = chosen.map(([key, {title, item}], index) =>
             '<tr><td><div>' + esc(title) + '</div>' + candidateLabel(item) +
             '<div class="small" role="status">' + outcomeFeedback(key) + '</div></td>' +
-            '<td class="text-end"><div class="d-flex flex-wrap justify-content-end gap-1">' +
+            '<td class="text-end arr-release-actions"><div class="d-inline-flex gap-1">' +
             originalLink(item.release_url) +
             '<button type="button" class="btn btn-sm btn-outline-danger arr-release-remove" data-index="' + index +
             '"' + (downloading ? ' disabled' : '') + '>Rimuovi</button></div></td></tr>'
         ).join('');
-        const summary = entries ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0">' +
-            '<thead><tr><th scope="col">Release</th><th scope="col" class="text-end">Azioni</th></tr></thead><tbody>' +
+        const summary = entries ? '<div class="table-responsive"><table class="table table-sm table-striped align-middle mb-0 arr-release-table">' +
+            '<thead><tr><th scope="col">Release</th><th scope="col" class="text-end arr-release-actions">Azioni</th></tr></thead><tbody>' +
             entries + '</tbody></table></div>' : '<p>Nessuna release selezionata.</p>';
         body.off('change click').html(summary +
             '<p class="small text-muted mt-3">Le selezioni scadono quando ricarichi o lasci la pagina. Se chiudi la pagina durante un invio, il server può completare la release in corso.</p>')

@@ -50,6 +50,16 @@ class ArrReleaseTest(unittest.TestCase):
         self.assertEqual(results[0]["title"], "Cowboy Bebop (ITA)")
         self.assertIn("Anno diverso", results[1]["match"]["notes"])
 
+    def test_mircrew_reads_visible_magnet_without_using_thanks(self):
+        url = "https://mircrew-releases.org/viewtopic.php?t=42"
+        magnet = "magnet:?xt=urn:btih:" + "a" * 40
+        html = f'<a href="{magnet}">Magnet</a><a href="?thanks=1">Grazie</a>'
+        with patch.object(arr_releases.mircrew_browser, "fetch_release_html", return_value=html) as fetch:
+            detail = arr_releases.mircrew_api._resolve_release_detail(url, "42")
+        self.assertEqual(detail["magnet_links"], [magnet])
+        self.assertFalse(detail["thanks_clicked"])
+        fetch.assert_called_once_with(url)
+
     def test_hash_normalization(self):
         hex_hash = "0123456789abcdef0123456789abcdef01234567"
         base32_hash = base64.b32encode(bytes.fromhex(hex_hash)).decode().lower()

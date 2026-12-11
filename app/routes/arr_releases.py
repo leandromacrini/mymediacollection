@@ -6,7 +6,7 @@ import requests
 from flask import Blueprint, current_app, jsonify, request
 
 from api import arr_download_api as clients
-from api import animeworld_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser
+from api import animeworld_api, ddunlimited_api, ddunlimited_browser, extended_search_api, mircrew_api, mircrew_browser, remote_browser
 from app.extensions import db
 
 bp = Blueprint("arr_releases", __name__)
@@ -145,6 +145,8 @@ def download():
     except (ddunlimited_browser.DDUBrowserAuthRequired, mircrew_browser.MircrewBrowserAuthRequired):
         files = [{"status": "attention", "message": "Accedi al forum nel browser remoto e riprova."}]
     except clients.ClientAttention as exc:
+        files = [{"status": "attention", "message": str(exc)}]
+    except remote_browser.RemoteBrowserError as exc:
         files = [{"status": "attention", "message": str(exc)}]
     except Exception as exc:
         current_app.logger.error("Preparazione release %s fallita (%s)", source, type(exc).__name__)

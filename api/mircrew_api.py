@@ -1177,7 +1177,7 @@ def _set_detail_cache(release_id: str, detail: dict[str, Any]) -> None:
 
 
 def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]:
-    html = mircrew_browser.fetch_html(release_url, wait_until="networkidle")
+    html = mircrew_browser.fetch_release_html(release_url)
     doc = _validate_list_page_html(html, f"MirCrew release {release_id or release_url}")
     magnets = _extract_magnets(doc, release_url)
     torrents = _extract_torrent_links(doc, release_url)
@@ -1185,7 +1185,7 @@ def _resolve_release_detail(release_url: str, release_id: str) -> dict[str, Any]
     thanks_url = _find_thanks_url(doc, release_url)
     thanks_clicked = False
     if not magnets and not torrents and thanks_url:
-        thanks_html = mircrew_browser.fetch_html(thanks_url, wait_until="networkidle")
+        thanks_html = mircrew_browser.fetch_release_html(thanks_url)
         thanks_doc = _validate_list_page_html(thanks_html, f"MirCrew release {release_id or release_url}")
         magnets = _extract_magnets(thanks_doc, release_url)
         torrents = _extract_torrent_links(thanks_doc, release_url)

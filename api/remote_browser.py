@@ -119,6 +119,30 @@ def fetch_html(url: str, *, base_url: str, service_name: str, wait_until: str = 
     return str(page_data["html"])
 
 
+def fetch_session_html(url: str, *, service_name: str) -> str:
+    """Read server-rendered HTML with the existing browser profile's cookies."""
+    cfg = get_browser_config()
+    timeout_ms = int(cfg["timeout_seconds"]) * 1000
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.connect_over_cdp(str(cfg["cdp_url"]), timeout=timeout_ms)
+        try:
+            if not browser.contexts:
+                raise RemoteBrowserError(f"{service_name}: browser profile unavailable.")
+            response = browser.contexts[0].request.get(url, timeout=timeout_ms)
+            try:
+                if not response.ok:
+                    raise RemoteBrowserError(f"{service_name}: HTTP {response.status}")
+                content = response.text()
+                if is_login_page(response.url, content):
+                    raise RemoteBrowserAuthRequired(f"{service_name} browser session requires login.")
+                return content
+            finally:
+                response.dispose()
+        finally:
+            with suppress(Exception):
+                browser.close()
+
+
 def get_browser_status(*, base_url: str, check_session: bool = True) -> dict[str, object]:
     browser_cfg = get_browser_config()
     timeout_ms = int(browser_cfg["timeout_seconds"]) * 1000
